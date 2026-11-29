@@ -477,7 +477,7 @@ export default function StaffersPage() {
   });
   const myPending = myPlaceholder && myFetching;
 
-  const { data: stats } = useQuery<{
+  const { data: stats, error: statsError, refetch: refetchStats } = useQuery<{
     totalStaffers: number;
     byChamber: Record<string, number>;
     byParty: Record<string, number>;
@@ -1276,8 +1276,14 @@ export default function StaffersPage() {
 
       {activeTab === "mine" && (
         <section className="space-y-4" aria-label="Staffers added by your firm">
-          {myError && !searchResult ? (
-            <LoadError what="your staffers" onRetry={() => refetchMine()} />
+          {(myError && !searchResult) || (statsError && !stats) ? (
+            <LoadError
+              what="your staffers"
+              onRetry={() => {
+                if (myError) refetchMine();
+                if (statsError) refetchStats();
+              }}
+            />
           ) : !searchResult || !stats ? (
             <StafferGridSkeleton count={3} />
           ) : stats.totalStaffers === 0 ? (
