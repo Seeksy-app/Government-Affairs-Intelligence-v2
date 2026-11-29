@@ -9021,20 +9021,10 @@ Respond in this exact JSON format only, including the ID field exactly as provid
   app.get("/api/veterans/staffers", isAuthenticated, async (req, res) => {
     try {
       const { db } = await import("./db");
-      const { or, ilike, sql } = await import("drizzle-orm");
-
-      const militaryKeywords = [
-        '%veteran%', '%military%', '%armed forces%', '%army%', '%navy%', '%marine%',
-        '%air force%', '%coast guard%', '%national guard%', '%defense%', '%DOD%',
-        '%pentagon%', '%VA %', '%veterans affairs%', '%military liaison%',
-        '%defense liaison%', '%armed services%', '%space force%'
-      ];
-
-      const titleConditions = militaryKeywords.map(kw => ilike(legistormStaffers.currentTitle, kw));
-      const careerConditions = militaryKeywords.map(kw => ilike(legistormStaffers.careerResearch, kw));
+      const { veteranStafferWhere } = await import("./services/legistorm-service");
 
       const staffers = await db.select().from(legistormStaffers)
-        .where(or(...titleConditions, ...careerConditions))
+        .where(veteranStafferWhere())
         .limit(1000);
 
       res.json(staffers);

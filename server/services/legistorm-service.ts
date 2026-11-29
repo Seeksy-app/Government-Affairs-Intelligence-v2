@@ -565,6 +565,23 @@ export async function cleanupStaleSyncs() {
     );
 }
 
+// Who counts as a veteran staffer or military liaison: a military keyword in
+// the title or the career research. Shared by /api/veterans/staffers and the
+// count on the Staff Directory's Veterans tab so the two always agree.
+const MILITARY_KEYWORDS = [
+  '%veteran%', '%military%', '%armed forces%', '%army%', '%navy%', '%marine%',
+  '%air force%', '%coast guard%', '%national guard%', '%defense%', '%DOD%',
+  '%pentagon%', '%VA %', '%veterans affairs%', '%military liaison%',
+  '%defense liaison%', '%armed services%', '%space force%'
+];
+
+export function veteranStafferWhere() {
+  return or(
+    ...MILITARY_KEYWORDS.map(kw => ilike(legistormStaffers.currentTitle, kw)),
+    ...MILITARY_KEYWORDS.map(kw => ilike(legistormStaffers.careerResearch, kw)),
+  );
+}
+
 export async function getSyncStatus() {
   await cleanupStaleSyncs();
 
@@ -573,13 +590,28 @@ export async function getSyncStatus() {
     .limit(5);
 
   const totalStaffers = await db.select({ count: count() }).from(legistormStaffers);
-  const currentStaffers = await db.select({ count: count() }).from(legistormStaffers)
+  // One pass over current staff for the directory header.
+  const [current] = await db.select({
+    total: count(),
+    house: sql<number>`count(*) filter (where ${legistormStaffers.chamber} = 'House')`.mapWith(Number),
+    senate: sql<number>`count(*) filter (where ${legistormStaffers.chamber} = 'Senate')`.mapWith(Number),
+    withEmail: sql<number>`count(*) filter (where coalesce(${legistormStaffers.email}, '') <> '')`.mapWith(Number),
+    offices: sql<number>`count(distinct ${legistormStaffers.currentOffice})`.mapWith(Number),
+  }).from(legistormStaffers)
     .where(eq(legistormStaffers.isCurrentStaff, true));
+  const [veterans] = await db.select({ count: count() }).from(legistormStaffers).where(veteranStafferWhere());
 
   return {
     syncHistory: latestSync,
     totalStaffers: totalStaffers[0]?.count || 0,
-    currentStaffers: currentStaffers[0]?.count || 0,
+    currentStaffers: current?.total || 0,
+    breakdown: {
+      house: current?.house || 0,
+      senate: current?.senate || 0,
+      withEmail: current?.withEmail || 0,
+      offices: current?.offices || 0,
+      veterans: veterans?.count || 0,
+    },
     isConfigured: !!process.env.LEGISTORM_API_KEY,
   };
 }
