@@ -10976,14 +10976,39 @@ Format your response with clear headers and bullet points. Be specific and data-
         ...(scope === "mine" ? [inArray(governmentPressReleases.departmentSlug, mySlugs)] : []),
         ...(q ? [or(ilike(governmentPressReleases.title, pattern), ilike(governmentPressReleases.summary, pattern))!] : []),
       ];
+      // Optional ?agency=<slug>: one agency's releases (only one the firm
+      // follows, unless the firm follows none). counts = stored totals per
+      // agency for the same search, so the page's agency tabs are accurate
+      // even when one agency's releases fall outside the newest-N window.
+      const agencyParam = typeof req.query.agency === "string" ? req.query.agency.trim().toLowerCase().slice(0, 40) : "";
+      const agency = agencyParam && (scope === "all" || mySlugs.includes(agencyParam)) ? agencyParam : "";
+      const { sql } = await import("drizzle-orm");
+      const countRows = await db
+        .select({
+          slug: governmentPressReleases.departmentSlug,
+          n: sql<number>`count(*)::int`,
+          week: sql<number>`(count(*) filter (where ${governmentPressReleases.publishedAt} > now() - interval '7 days'))::int`,
+        })
+        .from(governmentPressReleases)
+        .where(and(...conditions))
+        .groupBy(governmentPressReleases.departmentSlug);
+      const counts: Record<string, number> = {};
+      let total = 0;
+      let lastWeek = 0;
+      for (const r of countRows) {
+        counts[r.slug] = Number(r.n);
+        total += Number(r.n);
+        lastWeek += Number(r.week);
+      }
+
       const releases = await db
         .select()
         .from(governmentPressReleases)
-        .where(and(...conditions))
+        .where(and(...conditions, ...(agency ? [eq(governmentPressReleases.departmentSlug, agency)] : [])))
         .orderBy(desc(governmentPressReleases.publishedAt))
         .limit(q ? 150 : 75);
 
-      res.json({ scope, hasMine, agencies, releases });
+      res.json({ scope, hasMine, agencies, releases, agency: agency || null, counts, total, lastWeek });
     } catch (err: any) {
       console.error("GET /api/government-press/releases error:", err);
       res.status(500).json({ message: err.message ?? "Failed to fetch press releases" });
