@@ -14,16 +14,25 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  Target, Users, FileText, Network, LayoutGrid,
+  Target, Users, FileText, Network,
   Search, ChevronRight, GripVertical, Plus, Trash2, X,
   User, UserPlus, Building2, Star, ArrowRight, Brain, Briefcase,
-  Mail, Phone, ExternalLink, Crown, Shield, AlertCircle, Calendar,
-  Sparkles, MapPin, Loader2,
+  Mail, Phone, ExternalLink, Shield, AlertCircle, Calendar,
+  Sparkles, MapPin, Loader2, Landmark, MoreHorizontal,
 } from "lucide-react";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { getAvatarUrl } from "@/lib/avatar-utils";
 import type { StrategyBoard, StrategyCard, LegistormStaffer } from "@shared/schema";
-import { PageHeader, PageShell } from "@/components/page-header";
+import { PageHeader, PageShell, SectionHeader, type HeaderStat } from "@/components/page-header";
+import { EmptyState as EmptyState3D } from "@/components/empty-state";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -100,6 +109,21 @@ function renderMarkdown(text: string) {
     return part;
   });
 }
+
+function LoadError({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div className="flex flex-col items-center rounded-xl border bg-card px-6 py-10 text-center shadow-sm" role="alert">
+      <p className="text-base font-semibold text-foreground">We couldn't load {what}</p>
+      <p className="mt-1 max-w-md text-sm text-muted-foreground">This is usually a brief hiccup on our side. Try again in a moment.</p>
+      <Button variant="outline" className="mt-4" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
+}
+
+const BAND_FILTER =
+  "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm font-medium text-white/75 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 aria-pressed:bg-white aria-pressed:text-[#14253D] aria-pressed:shadow-sm";
 
 // Named saves for Strategy Board tools. Saves the view's *parameters* (not a
 // snapshot) — loading one re-runs against live data.
@@ -450,6 +474,47 @@ function AccessMappingBoard() {
 }
 
 const KANBAN_STAGES = ["Identify", "Research", "Outreach", "In Progress", "Connected"];
+const OUTREACH_STAGES = ["Outreach", "In Progress"];
+const SELECTED_BOARD_KEY = "strategy-selected-board";
+
+// Shared by the page header (counts) and the pipeline, so both read one cache.
+async function fetchBoards(): Promise<StrategyBoard[]> {
+  const res = await fetch("/api/strategy/boards", { credentials: "include" });
+  if (!res.ok) throw new Error(`${res.status}: Failed to fetch boards`);
+  return res.json();
+}
+async function fetchCards(boardId: string): Promise<StrategyCard[]> {
+  const res = await fetch(`/api/strategy/boards/${boardId}/cards`, { credentials: "include" });
+  if (!res.ok) throw new Error(`${res.status}: Failed to fetch cards`);
+  return res.json();
+}
+function useBoards() {
+  return useQuery<StrategyBoard[]>({ queryKey: ["/api/strategy/boards"], queryFn: fetchBoards, staleTime: 10000 });
+}
+function useBoardCards(boardId: string | null) {
+  return useQuery<StrategyCard[]>({
+    queryKey: ["/api/strategy/boards", boardId, "cards"],
+    queryFn: () => fetchCards(boardId!),
+    enabled: !!boardId,
+    staleTime: 5000,
+  });
+}
+
+function PipelineSkeleton() {
+  return (
+    <div className="grid grid-flow-col auto-cols-[minmax(15rem,1fr)] gap-3 overflow-x-auto pb-4" aria-busy="true" aria-label="Loading pipeline">
+      {KANBAN_STAGES.map((stage) => (
+        <div key={stage} className={`rounded-xl border border-t-4 ${STAGE_STYLES[stage]?.accent} bg-muted/30 p-3`}>
+          <Skeleton className="mb-3 h-4 w-24" />
+          <div className="space-y-2">
+            <Skeleton className="h-24 w-full rounded-lg" />
+            <Skeleton className="h-24 w-full rounded-lg" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 // Stage identity follows the brand guide's accent-top card pattern: neutral
 // surfaces, a single colored signal per column, progression cool → warm →
 // resolved instead of a pastel rainbow.
@@ -531,13 +596,16 @@ function StepStrip({
   );
 }
 
-function StrategyKanbanBoard({ onMapPath }: { onMapPath: (target: string) => void }) {
+function StrategyKanbanBoard({
+  onMapPath,
+  selectedBoardId,
+  setSelectedBoardId,
+}: {
+  onMapPath: (target: string) => void;
+  selectedBoardId: string | null;
+  setSelectedBoardId: (id: string | null) => void;
+}) {
   const { toast } = useToast();
-  // Remember the selection across visits — boards persist server-side, but a
-  // reset selection used to read as "my board got deleted".
-  const [selectedBoardId, setSelectedBoardId] = useState<string | null>(
-    () => localStorage.getItem("strategy-selected-board"),
-  );
   const [showNewBoard, setShowNewBoard] = useState(false);
   const [newBoardName, setNewBoardName] = useState("");
   const [newBoardDesc, setNewBoardDesc] = useState("");
@@ -548,26 +616,8 @@ function StrategyKanbanBoard({ onMapPath }: { onMapPath: (target: string) => voi
   const [addingKeyword, setAddingKeyword] = useState(false);
   const [newKeyword, setNewKeyword] = useState("");
 
-  const { data: boards, isLoading: loadingBoards } = useQuery<StrategyBoard[]>({
-    queryKey: ["/api/strategy/boards"],
-    queryFn: async () => {
-      const res = await fetch("/api/strategy/boards", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch boards");
-      return res.json();
-    },
-    staleTime: 10000,
-  });
-
-  const { data: cards } = useQuery<StrategyCard[]>({
-    queryKey: ["/api/strategy/boards", selectedBoardId, "cards"],
-    queryFn: async () => {
-      const res = await fetch(`/api/strategy/boards/${selectedBoardId}/cards`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch cards");
-      return res.json();
-    },
-    enabled: !!selectedBoardId,
-    staleTime: 5000,
-  });
+  const { data: boards, error: boardsError, refetch: refetchBoards } = useBoards();
+  const { data: cards, error: cardsError, refetch: refetchCards } = useBoardCards(selectedBoardId);
 
   const { data: searchResults } = useQuery<{ staffers: LegistormStaffer[] }>({
     queryKey: ["/api/legistorm/staffers", addCardSearch],
@@ -645,10 +695,6 @@ function StrategyKanbanBoard({ onMapPath }: { onMapPath: (target: string) => voi
     const exists = selectedBoardId && boards.some((b) => b.id === selectedBoardId);
     if (!exists) setSelectedBoardId(boards[0].id);
   }, [boards, selectedBoardId]);
-
-  useEffect(() => {
-    if (selectedBoardId) localStorage.setItem("strategy-selected-board", selectedBoardId);
-  }, [selectedBoardId]);
 
   const selectedBoard = boards?.find(b => b.id === selectedBoardId);
   const boardKeywords = selectedBoard?.description?.includes("Keywords:")
@@ -730,12 +776,19 @@ function StrategyKanbanBoard({ onMapPath }: { onMapPath: (target: string) => voi
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div>
-          <h2 className="text-lg font-semibold" data-testid="text-kanban-title">Strategy Pipeline</h2>
-          <p className="text-sm text-muted-foreground">Organize staffers and contacts into engagement stages</p>
-        </div>
+      <SectionHeader
+        className="mb-0"
+        title={<span data-testid="text-kanban-title">{selectedBoard?.name ?? "Strategy pipeline"}</span>}
+        count={selectedBoard && cards ? cards.length : null}
+        description={
+          selectedBoard
+            ? (selectedBoard.description ?? "").split("Keywords:")[0].trim() ||
+              "Move each target from Identify to Connected as your outreach progresses."
+            : "Organize staffers and contacts into engagement stages."
+        }
+        actions={
         <div className="flex flex-wrap items-center gap-2">
+          {boards && boards.length > 0 && (
           <Select value={selectedBoardId || ""} onValueChange={setSelectedBoardId}>
             <SelectTrigger className="w-full sm:w-[200px]" data-testid="select-board">
               <SelectValue placeholder="Select a board" />
@@ -746,7 +799,8 @@ function StrategyKanbanBoard({ onMapPath }: { onMapPath: (target: string) => voi
               ))}
             </SelectContent>
           </Select>
-          {selectedBoardId && (
+          )}
+          {selectedBoard && (
             <Button
               variant="outline"
               onClick={() => suggestMutation.mutate()}
@@ -762,10 +816,11 @@ function StrategyKanbanBoard({ onMapPath }: { onMapPath: (target: string) => voi
             </Button>
           )}
           <Button onClick={() => setShowNewBoard(true)} data-testid="button-new-board">
-            <Plus className="h-4 w-4 mr-2" /> New Board
+            <Plus className="h-4 w-4 mr-2" /> New board
           </Button>
         </div>
-      </div>
+        }
+      />
 
       <Dialog open={showNewBoard} onOpenChange={setShowNewBoard}>
         <DialogContent>
@@ -808,20 +863,22 @@ function StrategyKanbanBoard({ onMapPath }: { onMapPath: (target: string) => voi
         </DialogContent>
       </Dialog>
 
-      {!selectedBoardId && !loadingBoards && (
-        <Card>
-          <EmptyState
-            icon={LayoutGrid}
-            title="No board selected"
-            description="Select an existing board or create a new one to start tracking your engagement pipeline"
-            action={
-              <Button onClick={() => setShowNewBoard(true)} data-testid="button-create-first-board">
-                <Plus className="h-4 w-4 mr-2" /> Create Your First Board
-              </Button>
-            }
-          />
-        </Card>
-      )}
+      {boardsError && !boards ? (
+        <LoadError what="your strategies" onRetry={() => refetchBoards()} />
+      ) : !boards ? (
+        <PipelineSkeleton />
+      ) : boards.length === 0 ? (
+        <EmptyState3D
+          icon="pipeline"
+          title="Start your first strategy"
+          description="A strategy is one goal (a bill, a rule, a member) and the staffers you need to reach for it. Add keywords and we'll suggest targets from the staff directory."
+          action={
+            <Button onClick={() => setShowNewBoard(true)} data-testid="button-create-first-board">
+              <Plus className="h-4 w-4 mr-2" /> Create a strategy
+            </Button>
+          }
+        />
+      ) : null}
 
       {selectedBoard && (
         <div className="flex items-center gap-2 flex-wrap">
@@ -884,14 +941,19 @@ function StrategyKanbanBoard({ onMapPath }: { onMapPath: (target: string) => voi
         />
       )}
 
-      {selectedBoard && (
-        <div className="flex gap-3 overflow-x-auto pb-4">
+      {selectedBoard && cardsError && !cards && (
+        <LoadError what="this strategy's targets" onRetry={() => refetchCards()} />
+      )}
+      {selectedBoard && !cards && !cardsError && <PipelineSkeleton />}
+
+      {selectedBoard && cards && (
+        <div className="grid grid-flow-col auto-cols-[minmax(15rem,1fr)] gap-3 overflow-x-auto pb-4">
           {KANBAN_STAGES.map((stage) => {
             const stageCards = (cards || []).filter(c => c.stage === stage).sort((a, b) => (a.position || 0) - (b.position || 0));
             return (
               <div
                 key={stage}
-                className={`flex-shrink-0 w-64 rounded-lg border border-t-4 ${STAGE_STYLES[stage]?.accent || "border-t-border"} bg-muted/30 p-3`}
+                className={`flex min-w-0 flex-col rounded-xl border border-t-4 ${STAGE_STYLES[stage]?.accent || "border-t-border"} bg-muted/40 p-3 transition-shadow`}
                 onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add("ring-2", "ring-primary"); }}
                 onDragLeave={(e) => { e.currentTarget.classList.remove("ring-2", "ring-primary"); }}
                 onDrop={(e) => {
@@ -914,56 +976,93 @@ function StrategyKanbanBoard({ onMapPath }: { onMapPath: (target: string) => voi
                   </span>
                 </div>
 
-                <div className="space-y-2 min-h-[100px]">
+                <div className="min-h-[100px] flex-1 space-y-2">
+                  {stageCards.length === 0 && (
+                    <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-foreground/15 px-3 text-center text-xs text-muted-foreground">
+                      Drag a target here, or use a card's ⋯ menu
+                    </div>
+                  )}
                   {stageCards.map((card) => {
                     const meta = (card.entityMeta || {}) as Record<string, any>;
                     return (
-                      <Card
+                      <div
                         key={card.id}
                         draggable
                         onDragStart={() => setDragCard(card.id)}
                         onDragEnd={() => setDragCard(null)}
-                        className={`cursor-grab active:cursor-grabbing ${dragCard === card.id ? "opacity-50" : ""}`}
+                        className={`group cursor-grab rounded-lg border bg-card p-3 shadow-sm transition hover:border-primary/40 hover:shadow-md active:cursor-grabbing ${dragCard === card.id ? "opacity-50" : ""}`}
                         data-testid={`card-kanban-${card.id}`}
                       >
-                        <CardContent className="p-3">
-                          <div className="flex items-start justify-between gap-1">
-                            <div className="min-w-0">
-                              <p className="text-sm font-medium truncate">{card.entityName}</p>
-                              {meta.title && <p className="text-xs text-muted-foreground truncate">{meta.title}</p>}
-                              {meta.office && <p className="text-xs text-muted-foreground truncate">{meta.office}</p>}
-                            </div>
-                            <div className="flex shrink-0">
+                        <div className="flex items-start justify-between gap-1">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-foreground">{card.entityName}</p>
+                            {meta.title && <p className="mt-0.5 line-clamp-2 text-xs text-foreground/75">{meta.title}</p>}
+                          </div>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
                               <Button
                                 size="icon"
                                 variant="ghost"
-                                className="h-6 w-6"
-                                title="Add to Contacts"
+                                className="-mr-1.5 -mt-1 h-7 w-7 shrink-0 text-muted-foreground"
+                                aria-label={`Actions for ${card.entityName}`}
+                                data-testid={`button-card-menu-${card.id}`}
+                              >
+                                <MoreHorizontal className="h-4 w-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-52">
+                              <DropdownMenuLabel className="text-xs font-semibold text-muted-foreground">Move to</DropdownMenuLabel>
+                              {KANBAN_STAGES.filter((st) => st !== card.stage).map((st) => (
+                                <DropdownMenuItem
+                                  key={st}
+                                  onClick={() => moveCardMutation.mutate({ cardId: card.id, stage: st })}
+                                  data-testid={`menu-move-${card.id}-${st.toLowerCase().replace(/\s+/g, "-")}`}
+                                >
+                                  <span className={`mr-2 inline-block h-2 w-2 shrink-0 rounded-full ${STAGE_STYLES[st]?.dot}`} aria-hidden />
+                                  {st}
+                                </DropdownMenuItem>
+                              ))}
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
                                 onClick={() => addToContactsMutation.mutate(card)}
                                 disabled={addToContactsMutation.isPending}
                                 data-testid={`button-add-contact-${card.id}`}
                               >
-                                <UserPlus className="h-3 w-3" />
-                              </Button>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                className="h-6 w-6 text-muted-foreground hover:text-destructive"
+                                <UserPlus className="mr-2 h-4 w-4" />
+                                Add to Contacts
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                className="text-destructive"
                                 onClick={() => deleteCardMutation.mutate(card.id)}
                                 data-testid={`button-delete-card-${card.id}`}
                               >
-                                <Trash2 className="h-3 w-3" />
-                              </Button>
-                            </div>
+                                <Trash2 className="mr-2 h-4 w-4" />
+                                Remove from strategy
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                        {meta.office && (
+                          <p className="mt-2 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                            <Landmark className="h-3 w-3 shrink-0" aria-hidden />
+                            <span className="truncate">{meta.office}</span>
+                          </p>
+                        )}
+                        {card.notes && (
+                          <p className="mt-2 line-clamp-3 border-l-2 border-primary/30 pl-2 text-xs text-muted-foreground">{card.notes}</p>
+                        )}
+                        {(card.entityType !== "staffer" || card.priority === "high" || card.priority === "critical") && (
+                          <div className="mt-2 flex flex-wrap gap-1">
+                            {card.entityType !== "staffer" && (
+                              <Badge variant="outline" className="text-xs capitalize">{card.entityType}</Badge>
+                            )}
+                            {card.priority === "high" && (
+                              <Badge variant="outline" className="border-primary/20 bg-primary/5 text-xs text-primary">High priority</Badge>
+                            )}
+                            {card.priority === "critical" && <Badge className="bg-[#A53B39] text-xs text-white hover:bg-[#A53B39]">Critical</Badge>}
                           </div>
-                          {card.notes && <p className="text-xs text-muted-foreground mt-2 italic">{card.notes}</p>}
-                          <div className="flex flex-wrap gap-1 mt-2">
-                            <Badge variant="outline" className="text-xs">{card.entityType}</Badge>
-                            {card.priority === "high" && <Badge variant="outline" className="text-xs border-primary/20 bg-primary/5 text-primary">High</Badge>}
-                            {card.priority === "critical" && <Badge variant="default" className="text-xs">Critical</Badge>}
-                          </div>
-                        </CardContent>
-                      </Card>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -1566,6 +1665,27 @@ export default function StrategyBoardPage() {
   // serve it. Reference tools are lookups, not steps in a sequence.
   const [activeView, setActiveView] = useState<ActiveView>("kanban");
   const [pathfinderPrefill, setPathfinderPrefill] = useState<string | null>(null);
+  // Remember the selection across visits — boards persist server-side, but a
+  // reset selection used to read as "my board got deleted".
+  const [selectedBoardId, setSelectedBoardId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(SELECTED_BOARD_KEY);
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    if (!selectedBoardId) return;
+    try {
+      localStorage.setItem(SELECTED_BOARD_KEY, selectedBoardId);
+    } catch {
+      /* private mode */
+    }
+  }, [selectedBoardId]);
+
+  const { data: boards } = useBoards();
+  const boardExists = !!selectedBoardId && !!boards?.some((b) => b.id === selectedBoardId);
+  const { data: cards } = useBoardCards(boardExists ? selectedBoardId : null);
 
   const goToPathFinder = (target: string) => {
     setPathfinderPrefill(target);
@@ -1573,58 +1693,67 @@ export default function StrategyBoardPage() {
   };
 
   const strategyTools = [
-    { id: "kanban" as ActiveView, label: "Pipeline", icon: LayoutGrid, desc: "Track engagement stages" },
-    { id: "pathfinder" as ActiveView, label: "Path Finder", icon: Network, desc: "Warm paths through your network" },
-    { id: "bill-influence" as ActiveView, label: "Bill Influence", icon: FileText, desc: "Map bill stakeholders" },
+    { id: "kanban" as ActiveView, label: "Pipeline", desc: "Track engagement stages" },
+    { id: "pathfinder" as ActiveView, label: "Path Finder", desc: "Warm paths through your network" },
+    { id: "bill-influence" as ActiveView, label: "Bill Influence", desc: "Map bill stakeholders" },
   ];
   const referenceTools = [
-    { id: "access" as ActiveView, label: "Access Map", icon: Target, desc: "Find the best path to a member" },
-    { id: "power-grid" as ActiveView, label: "Power Grid", icon: Crown, desc: "Member overview dashboard" },
+    { id: "access" as ActiveView, label: "Access Map", desc: "Find the best path to a member" },
+    { id: "power-grid" as ActiveView, label: "Power Grid", desc: "Member overview dashboard" },
   ];
 
-  const renderToolButton = (v: { id: ActiveView; label: string; icon: any; desc: string }) => (
+  const renderToolButton = (v: { id: ActiveView; label: string; desc: string }) => (
     <button
       key={v.id}
+      type="button"
       onClick={() => setActiveView(v.id)}
-      className={`flex min-w-0 flex-1 flex-col items-center gap-1 rounded-lg border p-3 text-center transition-colors ${
-        activeView === v.id
-          ? "border-primary/40 bg-primary/5"
-          : "border-border bg-card hover-elevate"
-      }`}
+      className={BAND_FILTER}
+      aria-pressed={activeView === v.id}
+      title={v.desc}
       data-testid={`button-view-${v.id}`}
     >
-      {STRATEGY_3D[v.id] ? (
-        <Icon3D name={STRATEGY_3D[v.id]!} className="h-10 w-10" />
-      ) : (
-        <v.icon className={`h-5 w-5 ${activeView === v.id ? "text-primary" : "text-muted-foreground"}`} />
-      )}
-      <span className={`w-full truncate text-xs font-semibold ${activeView === v.id ? "text-primary" : "text-foreground/80"}`}>{v.label}</span>
+      {STRATEGY_3D[v.id] && <Icon3D name={STRATEGY_3D[v.id]!} className="h-5 w-5" />}
+      {v.label}
     </button>
   );
 
+  const onPipeline = activeView === "kanban" && boardExists && !!cards;
+  const targets = cards?.length ?? 0;
+  const inOutreach = cards?.filter((c) => OUTREACH_STAGES.includes(c.stage)).length ?? 0;
+  const connected = cards?.filter((c) => c.stage === "Connected").length ?? 0;
+  const headerStats =
+    boards && boards.length > 0
+      ? ([
+          { label: `${boards.length} strateg${boards.length === 1 ? "y" : "ies"}`, tone: "primary", testId: "stat-strategies" },
+          onPipeline ? { label: `${targets} target${targets === 1 ? "" : "s"} on this one`, testId: "stat-targets" } : null,
+          onPipeline && inOutreach > 0 ? { label: `${inOutreach} in outreach`, testId: "stat-outreach" } : null,
+          onPipeline && connected > 0 ? { label: `${connected} connected`, testId: "stat-connected" } : null,
+        ] as (HeaderStat | null)[]).filter((x): x is HeaderStat => x !== null)
+      : undefined;
+
   return (
-    <PageShell>
+    <PageShell className="space-y-6">
       <PageHeader
-        variant="band" icon="strategy"
+        variant="band"
+        icon="strategy"
         eyebrow="Reach"
         title={<span data-testid="text-strategy-page-title">Strategy Board</span>}
         description="Map the path to each office you need to reach and track every engagement from first research to a meeting."
-      />
-
-      <div className="flex flex-col md:flex-row gap-4 mb-6">
-        <div className="md:flex-[3]">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground mb-1.5 px-1">Work a strategy</p>
-          <div className="flex gap-2">{strategyTools.map(renderToolButton)}</div>
+        className="mb-0"
+        stats={headerStats}
+      >
+        <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-white/10 p-1" role="group" aria-label="Strategy tools">
+          {strategyTools.map(renderToolButton)}
+          <span className="mx-1 hidden h-5 w-px bg-white/20 sm:block" aria-hidden />
+          <span className="hidden px-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-white/50 sm:inline">Reference</span>
+          {referenceTools.map(renderToolButton)}
         </div>
-        <div className="hidden md:block w-px bg-border mt-6" aria-hidden />
-        <div className="md:flex-[2]">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground mb-1.5 px-1">Reference</p>
-          <div className="flex gap-2">{referenceTools.map(renderToolButton)}</div>
-        </div>
-      </div>
+      </PageHeader>
 
       {activeView === "access" && <AccessMappingBoard />}
-      {activeView === "kanban" && <StrategyKanbanBoard onMapPath={goToPathFinder} />}
+      {activeView === "kanban" && (
+        <StrategyKanbanBoard onMapPath={goToPathFinder} selectedBoardId={selectedBoardId} setSelectedBoardId={setSelectedBoardId} />
+      )}
       {activeView === "bill-influence" && <BillInfluenceView />}
       {activeView === "pathfinder" && <NetworkPathFinder prefill={pathfinderPrefill} />}
       {activeView === "power-grid" && <PowerGridDashboard />}
