@@ -246,6 +246,7 @@ export default function CongressionalSchedules() {
   return (
     <PageShell className="space-y-6">
       <PageHeader
+        variant="band" icon="hearings"
         eyebrow="Legislation"
         title="Hearings & Schedules"
         description="Monitor the session calendar, committee hearings and floor activity to plan when to reach members."

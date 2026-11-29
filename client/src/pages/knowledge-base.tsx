@@ -99,6 +99,7 @@ export default function KnowledgeBase() {
   return (
     <PageShell className="space-y-6">
       <PageHeader
+        icon="help"
         eyebrow="Help"
         title="Help Center"
         description="How GovernmentAffairs.io works, from setting up your practice to sharing an answer with a client."

@@ -12,11 +12,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  FileText, Plus, Clock, CheckCircle, XCircle, Loader2, Eye,
+  Plus, Clock, CheckCircle, XCircle, Loader2, Eye,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import type { Brief } from "@shared/schema";
 import { AskBox } from "@/components/briefs/ask-box";
+import { EmptyState } from "@/components/empty-state";
 import { PageHeader, PageShell } from "@/components/page-header";
 import { useMarkSeen } from "@/lib/feeds-seen";
 
@@ -63,6 +64,7 @@ export default function BriefsList() {
   return (
     <PageShell className="space-y-8">
       <PageHeader
+        variant="band" icon="worried"
         title="Should I be worried?"
         description="Ask about a headline, a bill, or a link and get a calm, cited answer."
         className="mb-0"
@@ -96,15 +98,11 @@ export default function BriefsList() {
           ))}
         </div>
       ) : !briefs || briefs.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-lg border bg-card px-6 py-12 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-            <FileText className="h-5 w-5 text-muted-foreground" />
-          </div>
-          <h3 className="mt-4 text-sm font-semibold">No briefs yet</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Ask about a headline or bill above. Your briefs will be listed here.
-          </p>
-        </div>
+        <EmptyState
+          icon="worried"
+          title="No questions yet"
+          description="Ask about a headline, a bill or a link above. Every answer you get is kept here with its bottom line."
+        />
       ) : (
         <div className="overflow-hidden rounded-lg border bg-card">
           <Table>

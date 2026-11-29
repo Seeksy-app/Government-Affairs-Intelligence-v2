@@ -10,7 +10,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { useForm } from "react-hook-form";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, FormDescription } from "@/components/ui/form";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Plus, ExternalLink, Copy, Settings, Users, Folder, Trash2, PanelsTopLeft } from "lucide-react";
+import { Plus, ExternalLink, Copy, Settings, Users, Folder, Trash2 } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { PageHeader, PageShell } from "@/components/page-header";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -142,6 +143,7 @@ export default function ClientPortals() {
   return (
     <PageShell className="space-y-6">
       <PageHeader
+        icon="pipeline"
         eyebrow="Clients"
         title="Client Portals"
         description="Share bills, briefs and research with each client on a page of their own."
@@ -223,19 +225,17 @@ export default function ClientPortals() {
       />
 
       {portals.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-lg border bg-card px-6 py-16 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-            <PanelsTopLeft className="h-5 w-5 text-muted-foreground" />
-          </div>
-          <h2 className="mt-4 text-sm font-semibold">No client portals yet</h2>
-          <p className="mt-1 max-w-md text-sm text-muted-foreground">
-            A portal is a branded page where a client sees the bills, briefs and research you choose to share with them.
-          </p>
-          <Button className="mt-4" onClick={() => setIsCreateDialogOpen(true)} data-testid="button-create-first-portal">
-            <Plus className="w-4 h-4 mr-2" />
-            Create your first portal
-          </Button>
-        </div>
+        <EmptyState
+          icon="pipeline"
+          title="Give a client their own page"
+          description="Pick the bills, answers and research a client should see. Portals start switched off, and you decide when one goes live."
+          action={
+            <Button onClick={() => setIsCreateDialogOpen(true)} data-testid="button-create-first-portal">
+              <Plus className="w-4 h-4 mr-2" />
+              Create your first portal
+            </Button>
+          }
+        />
       ) : (
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-3 lg:col-span-1">

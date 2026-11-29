@@ -145,6 +145,7 @@ export default function BillMappingPage() {
   return (
     <PageShell className="space-y-6">
       <PageHeader
+        icon="bills"
         eyebrow="Legislation"
         title="Bill Mapping"
         description="Map staffers to the legislation they shaped across their careers."

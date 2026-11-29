@@ -56,6 +56,7 @@ export default function PressReleasesPage() {
   return (
     <PageShell>
       <PageHeader
+        variant="band" icon="press"
         eyebrow="Monitor"
         title="Press Releases"
         description="The latest releases from the federal agencies your firm follows."

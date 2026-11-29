@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { Contact, InsertContact, ContactList } from "@shared/schema";
 import { OrgProfileSheet } from "@/components/org-profile-sheet";
+import { EmptyState } from "@/components/empty-state";
 import { PageHeader, PageShell } from "@/components/page-header";
 
 export default function Contacts() {
@@ -237,6 +238,7 @@ export default function Contacts() {
   return (
     <PageShell className="space-y-6">
       <PageHeader
+        variant="band" icon="path"
         eyebrow="Reach"
         title={<span data-testid="text-contacts-title">Contacts</span>}
         description="Keep the people you reach on the Hill organized by list, chamber, and priority."
@@ -692,6 +694,18 @@ export default function Contacts() {
               ))}
             </div>
             </>
+          ) : !(searchQuery || filterChamber !== "all") ? (
+            <EmptyState
+              icon="path"
+              title="Add the people you already know"
+              description="Your Hill contacts power warm paths in Strategy: when someone you know once worked alongside a staffer you need to reach, we show you the path."
+              action={
+                <Button onClick={() => { resetForm(); setIsDialogOpen(true); }}>
+                  <Plus className="w-4 h-4 mr-2" />
+                  Add Contact
+                </Button>
+              }
+            />
           ) : (
             <Card>
               <div className="flex flex-col items-center justify-center px-4 py-12 text-center">

@@ -422,6 +422,7 @@ export default function News() {
   return (
     <PageShell className="space-y-6">
       <PageHeader
+        variant="band" icon="news"
         eyebrow="Monitor"
         title={<span data-testid="text-news-title">News</span>}
         description={`Monitor policy coverage from ${rssFeeds?.filter(f => f.isActive).length || 0} sources, scored for relevance to your clients.`}
