@@ -1,6 +1,8 @@
 <!doctype html><meta charset="utf-8"><title>export</title>
 <p class="lede"></p><div id="rail"></div><div id="topbar"><div></div></div><div id="tabs"></div><div id="shorts"></div><div id="grid-main"></div><div id="grid-strategy"></div>
-<button data-style="3d"></button><button data-finish="glossy"></button>
+<style>[hidden]{display:none!important}</style>
+<p>Icon export page. Run <code>await window.__exportIcons(192)</code> in the console (add <code>"capitol"</code> as a second argument for the navy finish).</p>
+<button data-style="3d">3D</button><button data-style="line">Line</button><button data-finish="glossy">Glossy</button><button data-finish="capitol">Capitol navy</button>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 (function () {
@@ -34,7 +36,7 @@
   function slot(key, css) {
     const wrap = document.createElement("span"); wrap.className = "slot";
     const c = document.createElement("canvas"); c.width = Math.round(css * dpr); c.height = Math.round(css * dpr); c.style.width = css + "px"; c.style.height = css + "px";
-    const svg = document.createElement("span"); svg.className = "slot-line"; svg.innerHTML = ICONS[key].line; svg.hidden = true; svg.style.display = "inline-grid";
+    const svg = document.createElement("span"); svg.className = "slot-line"; svg.innerHTML = ICONS[key].line; svg.hidden = true;
     wrap.appendChild(c); wrap.appendChild(svg);
     targets[key].push(c); slots.push({ wrap, c, svg });
     return wrap;
@@ -351,7 +353,8 @@
   setFinish("glossy");
   if (!reduce) requestAnimationFrame(loop);
 
-  window.__exportIcons = async function (size) {
+  window.__exportIcons = async function (size, finish) {
+    if (finish) setFinish(finish);
     const big = size * 2; renderer.setSize(big, big, false);
     const tmp = document.createElement("canvas"); tmp.width = big; tmp.height = big; const tctx = tmp.getContext("2d");
     const out = document.createElement("canvas"); out.width = size; out.height = size; const octx = out.getContext("2d");

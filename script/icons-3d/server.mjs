@@ -1,5 +1,6 @@
-import http from "node:http"; import fs from "node:fs"; import path from "node:path";
-const here = path.dirname(new URL(import.meta.url).pathname);
+import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
+const here = path.dirname(fileURLToPath(import.meta.url));
+if (!process.argv[2]) { console.error("Usage: node script/icons-3d/server.mjs <output folder>"); process.exit(1); }
 const outDir = process.argv[2];
 fs.mkdirSync(outDir, { recursive: true });
 http.createServer((req, res) => {
