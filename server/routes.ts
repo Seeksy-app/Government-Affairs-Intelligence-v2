@@ -5366,7 +5366,9 @@ ${context ? `Context from recent research:\n${context}` : ""}`;
 
   // ========== Congressional Schedules ==========
 
-  // Get committee meetings (House or Senate) with full details
+  // Get committee meetings (House or Senate): the newest meetings, sorted by
+  // meeting date. See server/services/committee-meetings.ts for why we don't
+  // use Congress.gov's update-date filters as a date range.
   app.get("/api/congress/schedule/committee-meetings", isAuthenticated, async (req, res) => {
     try {
       const apiKey = process.env.CONGRESS_API_KEY;
@@ -5374,62 +5376,23 @@ ${context ? `Context from recent research:\n${context}` : ""}`;
         return res.status(500).json({ message: "Congress API key not configured" });
       }
 
-      const chamber = req.query.chamber as string || "house";
-      const congress = req.query.congress as string || "119";
-      const limit = Math.min(parseInt(req.query.limit as string) || 30, 50);
-      const search = req.query.search as string || "";
-      const startDate = req.query.startDate as string || "";
-      const endDate = req.query.endDate as string || "";
+      const chamber = req.query.chamber === "senate" ? "senate" : "house";
+      const congressParam = parseInt(req.query.congress as string);
+      const congress = Number.isFinite(congressParam) && congressParam > 0 ? congressParam : 119;
+      const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 40, 1), 50);
+      const search = ((req.query.search as string) || "").trim().toLowerCase();
+      const fresh = req.query.fresh === "1";
 
-      // Build API URL with optional date filtering
-      let apiUrl = `https://api.congress.gov/v3/committee-meeting/${congress}/${chamber}?api_key=${apiKey}&limit=${limit}&format=json`;
-      
-      // Congress API supports fromDateTime and toDateTime params
-      if (startDate) {
-        apiUrl += `&fromDateTime=${startDate}T00:00:00Z`;
-      }
-      if (endDate) {
-        apiUrl += `&toDateTime=${endDate}T23:59:59Z`;
-      }
+      const { getCommitteeMeetings } = await import("./services/committee-meetings");
+      const meetings = await getCommitteeMeetings({ apiKey, chamber, congress, limit, fresh });
 
-      // First get the list of meetings
-      const listResponse = await fetch(apiUrl);
-
-      if (!listResponse.ok) {
-        throw new Error(`Congress API error: ${listResponse.status}`);
-      }
-
-      const listData = await listResponse.json();
-      const meetings = listData.committeeMeetings || [];
-
-      // Fetch full details for each meeting (limit to 15 for performance)
-      const detailedMeetings = await Promise.all(
-        meetings.slice(0, limit).map(async (meeting: any) => {
-          try {
-            const detailResponse = await fetch(
-              `https://api.congress.gov/v3/committee-meeting/${congress}/${chamber}/${meeting.eventId}?api_key=${apiKey}&format=json`
-            );
-            if (detailResponse.ok) {
-              const detailData = await detailResponse.json();
-              return detailData.committeeMeeting;
-            }
-            return meeting;
-          } catch {
-            return meeting;
-          }
-        })
-      );
-
-      // Filter by search if provided
-      let filtered = detailedMeetings;
-      if (search) {
-        const searchLower = search.toLowerCase();
-        filtered = detailedMeetings.filter((m: any) => 
-          m.title?.toLowerCase().includes(searchLower) ||
-          m.committees?.some((c: any) => c.name?.toLowerCase().includes(searchLower)) ||
-          m.witnesses?.some((w: any) => w.name?.toLowerCase().includes(searchLower) || w.organization?.toLowerCase().includes(searchLower))
-        );
-      }
+      const filtered = search
+        ? meetings.filter((m) =>
+            m.title?.toLowerCase().includes(search) ||
+            m.committees.some((c) => c.name.toLowerCase().includes(search)) ||
+            m.witnesses.some((w) => w.name.toLowerCase().includes(search) || w.organization?.toLowerCase().includes(search)),
+          )
+        : meetings;
 
       res.json(filtered);
     } catch (error) {

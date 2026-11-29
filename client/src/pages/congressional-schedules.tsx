@@ -1,20 +1,10 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,56 +14,50 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
-  Calendar,
-  Clock,
-  MapPin,
-  Users,
-  ExternalLink,
-  RefreshCw,
-  Gavel,
-  FileText,
-  Search,
-  CalendarDays,
-  Plane,
+  AlertTriangle,
   Building,
-  Info,
-  CalendarRange,
-  X,
-  Share2,
-  MoreVertical,
   Check,
+  ExternalLink,
+  FileText,
+  MapPin,
+  MoreHorizontal,
+  Plane,
+  PlayCircle,
+  RefreshCw,
+  Search,
+  Share2,
+  X,
 } from "lucide-react";
-import { format, parseISO, isWithinInterval, addDays } from "date-fns";
+import {
+  addDays,
+  differenceInCalendarDays,
+  eachDayOfInterval,
+  format,
+  getDaysInYear,
+  isWeekend,
+  parseISO,
+} from "date-fns";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { ClientPortal } from "@shared/schema";
-import { PageHeader, PageShell } from "@/components/page-header";
+import { PageHeader, PageShell, SectionHeader, type HeaderStat } from "@/components/page-header";
+import { EmptyState } from "@/components/empty-state";
 
 interface CommitteeMeeting {
   eventId: number;
-  updateDate: string;
   chamber: string;
   congress: number;
-  type: string;
-  meetingStatus: string;
-  date: string;
-  url?: string;
-  location?: {
-    room?: string;
-    building?: string;
-    address?: string;
-  };
-  committees?: Array<{
-    systemCode: string;
-    name: string;
-    url: string;
-  }>;
-  title?: string;
-  witnesses?: Array<{
-    name: string;
-    position?: string;
-    organization?: string;
-  }>;
+  type: string | null;
+  meetingStatus: string | null;
+  date: string | null;
+  updateDate?: string | null;
+  title: string | null;
+  location?: { room?: string; building?: string } | null;
+  committees?: Array<{ name: string; systemCode?: string }>;
+  witnesses?: Array<{ name: string; position?: string; organization?: string }>;
+  videoUrl?: string | null;
+  documentCount?: number;
+  hasTranscript?: boolean;
 }
 
 interface FloorActivity {
@@ -105,60 +89,134 @@ interface CongressionalCalendar {
   today: string;
 }
 
+type Chamber = "house" | "senate";
+type When = "upcoming" | "past";
+type TypeFilter = "all" | "hearing" | "markup" | "other";
+
+const CHAMBER_KEY = "ga.hearings.chamber";
+const CHAMBER_LABEL: Record<Chamber, string> = { house: "House", senate: "Senate" };
+
+const BAND_TAB =
+  "rounded-md px-3 py-1 text-white/75 hover:text-white data-[state=active]:bg-white data-[state=active]:text-[#14253D] data-[state=active]:shadow-sm";
+const BAND_FILTER =
+  "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm font-medium text-white/75 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 aria-pressed:bg-white aria-pressed:text-[#14253D] aria-pressed:shadow-sm";
+const CHIP =
+  "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm font-medium text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm";
+
+// Hearings are scheduled in Washington time; show and group them in Eastern
+// time whatever the reader's own time zone is.
+const ET = "America/New_York";
+const etDayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: ET, year: "numeric", month: "2-digit", day: "2-digit" });
+const etTimeFmt = new Intl.DateTimeFormat("en-US", { timeZone: ET, hour: "numeric", minute: "2-digit" });
+
+function etDayKey(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : etDayFmt.format(d);
+}
+
+function etTime(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : etTimeFmt.format(d);
+}
+
+function shortDay(dateStr: string): string {
+  return format(parseISO(dateStr), "EEE, MMM d");
+}
+
+function ordinal(n: number): string {
+  const s = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
+}
+
+function typeOf(m: CommitteeMeeting): Exclude<TypeFilter, "all"> {
+  const t = (m.type || "").toLowerCase();
+  if (t.includes("hearing")) return "hearing";
+  if (t.includes("markup")) return "markup";
+  return "other";
+}
+
+function isCanceled(m: CommitteeMeeting) {
+  return (m.meetingStatus || "").toLowerCase() === "canceled" || (m.meetingStatus || "").toLowerCase() === "cancelled";
+}
+
+function meetingUrl(m: CommitteeMeeting) {
+  return `https://www.congress.gov/event/${m.congress || 119}th-congress/${(m.chamber || "house").toLowerCase()}-event/${m.eventId}`;
+}
+
+function sessionStatus(cal: CongressionalCalendar | undefined): string | null {
+  if (!cal) return null;
+  const cur = cal.currentPeriod;
+  const next = cal.nextPeriod;
+  if (cur?.type === "session") return "In session · Members in D.C.";
+  if (cur?.type === "recess") {
+    return next?.type === "session" ? `Recess · back ${shortDay(next.start)}` : "Recess · Members in districts";
+  }
+  if (next) {
+    return next.type === "session" ? `Back in session ${shortDay(next.start)}` : `Recess from ${shortDay(next.start)}`;
+  }
+  return null;
+}
+
+async function fetchMeetings(chamber: Chamber, fresh = false): Promise<CommitteeMeeting[]> {
+  const params = new URLSearchParams({ chamber, limit: "40" });
+  if (fresh) params.set("fresh", "1");
+  const res = await fetch(`/api/congress/schedule/committee-meetings?${params}`, { credentials: "include" });
+  if (!res.ok) throw new Error(`${res.status}: Failed to fetch committee meetings`);
+  return res.json();
+}
+
+function readChamber(): Chamber {
+  try {
+    return localStorage.getItem(CHAMBER_KEY) === "senate" ? "senate" : "house";
+  } catch {
+    return "house";
+  }
+}
+
 export default function CongressionalSchedules() {
-  const [chamber, setChamber] = useState<string>("house");
-  const [activeTab, setActiveTab] = useState("calendar");
+  const [chamber, setChamber] = useState<Chamber>(readChamber);
+  const [activeTab, setActiveTab] = useState("committee");
   const [searchText, setSearchText] = useState("");
-  const [startDate, setStartDate] = useState<string>("");
-  const [endDate, setEndDate] = useState<string>("");
+  const [when, setWhen] = useState<When>("upcoming");
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [refreshing, setRefreshing] = useState(false);
+  const { toast } = useToast();
 
-  const { data: calendarData, isLoading: calendarLoading, refetch: refetchCalendar } = useQuery<CongressionalCalendar>({
-    queryKey: ["/api/congress/schedule/calendar"],
+  useEffect(() => {
+    try {
+      localStorage.setItem(CHAMBER_KEY, chamber);
+    } catch {
+      /* private mode: the choice just isn't remembered */
+    }
+  }, [chamber]);
+
+  const calendarQuery = useQuery<CongressionalCalendar>({ queryKey: ["/api/congress/schedule/calendar"] });
+  const calendarData = calendarQuery.data;
+
+  const meetingsKey = ["/api/congress/schedule/committee-meetings", chamber] as const;
+  const meetingsQuery = useQuery<CommitteeMeeting[]>({
+    queryKey: meetingsKey,
+    queryFn: () => fetchMeetings(chamber),
+    placeholderData: (prev) => prev,
   });
+  const meetings = meetingsQuery.data;
+  const meetingsPending = meetingsQuery.isPlaceholderData && meetingsQuery.isFetching;
 
-  const { data: committeeMeetings, isLoading: meetingsLoading, error: meetingsError, refetch: refetchMeetings } = useQuery<CommitteeMeeting[]>({
-    queryKey: ["/api/congress/schedule/committee-meetings", chamber, searchText, startDate, endDate],
-    queryFn: async () => {
-      const params = new URLSearchParams({
-        chamber,
-        limit: "30",
-      });
-      if (searchText) {
-        params.set("search", searchText);
-      }
-      if (startDate) {
-        params.set("startDate", startDate);
-      }
-      if (endDate) {
-        params.set("endDate", endDate);
-      }
-      const res = await fetch(`/api/congress/schedule/committee-meetings?${params}`);
-      if (!res.ok) throw new Error("Failed to fetch committee meetings");
-      return res.json();
-    },
-  });
+  const floorQuery = useQuery<FloorActivity[]>({ queryKey: ["/api/congress/schedule/leadership"] });
 
-  const { data: floorActivity, isLoading: floorLoading, error: floorError, refetch: refetchFloor } = useQuery<FloorActivity[]>({
-    queryKey: ["/api/congress/schedule/leadership"],
-  });
-
-  const { data: portals } = useQuery<ClientPortal[]>({
-    queryKey: ["/api/portals"],
-  });
-
+  const { data: portals } = useQuery<ClientPortal[]>({ queryKey: ["/api/portals"] });
   const { data: meetingAssignments, refetch: refetchAssignments } = useQuery<any[]>({
     queryKey: ["/api/congress/meetings/assignments"],
   });
 
-  const { toast } = useToast();
-
-  const assignToPortalMutation = useMutation({
+  const assignToPortal = useMutation({
     mutationFn: async ({ meeting, portalId }: { meeting: CommitteeMeeting; portalId: string }) => {
-      const committees = meeting.committees?.map(c => c.name).join(", ") || "";
-      const location = meeting.location ? 
-        `${meeting.location.room || ""} ${meeting.location.building || ""}`.trim() : "";
+      const committees = meeting.committees?.map((c) => c.name).join(", ") || "";
+      const location = meeting.location ? `${meeting.location.room || ""} ${meeting.location.building || ""}`.trim() : "";
       const meetingChamber = (meeting.chamber || chamber).toLowerCase();
-      
       return apiRequest("POST", `/api/congress/meetings/${meeting.eventId}/${meetingChamber}/assign-portal`, {
         portalId,
         congress: meeting.congress || 119,
@@ -169,708 +227,846 @@ export default function CongressionalSchedules() {
       });
     },
     onSuccess: () => {
-      toast({ title: "Meeting assigned to portal" });
+      toast({ title: "Shared to the client portal" });
       refetchAssignments();
     },
     onError: (error: Error) => {
-      toast({ title: "Error assigning meeting", description: error.message, variant: "destructive" });
+      toast({ title: "Couldn't share that meeting", description: error.message, variant: "destructive" });
     },
   });
 
-  const isMeetingAssigned = (eventId: number, portalId: string, meetingChamber?: string) => {
-    const chamberToCheck = (meetingChamber || chamber).toLowerCase();
-    return meetingAssignments?.some(a => 
-      a.eventId === eventId && 
-      a.portalId === portalId && 
-      a.chamber?.toLowerCase() === chamberToCheck
+  const isAssigned = (m: CommitteeMeeting, portalId: string) => {
+    const ch = (m.chamber || chamber).toLowerCase();
+    return !!meetingAssignments?.some(
+      (a) => a.eventId === m.eventId && a.portalId === portalId && a.chamber?.toLowerCase() === ch,
     );
   };
-  
-  const clearDateRange = () => {
-    setStartDate("");
-    setEndDate("");
-  };
 
-  const getStatusColor = (status: string) => {
-    switch (status?.toLowerCase()) {
-      case "scheduled":
-        return "border-primary/20 bg-primary/5 text-primary";
-      case "canceled":
-        return "border-transparent bg-muted text-muted-foreground line-through decoration-muted-foreground/60";
-      case "postponed":
-      case "rescheduled":
-        return "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400";
-      default:
-        return "border-transparent bg-muted text-muted-foreground";
-    }
-  };
-
-  const formatMeetingDate = (dateStr: string) => {
+  const refreshAll = async () => {
+    setRefreshing(true);
     try {
-      return format(parseISO(dateStr), "EEEE, MMMM d, yyyy");
+      calendarQuery.refetch();
+      floorQuery.refetch();
+      const fresh = await fetchMeetings(chamber, true);
+      queryClient.setQueryData(meetingsKey, fresh);
     } catch {
-      return dateStr;
+      toast({ title: "Couldn't refresh the schedule", description: "Showing the last copy. Try again in a moment.", variant: "destructive" });
+    } finally {
+      setRefreshing(false);
     }
   };
 
-  const formatMeetingTime = (dateStr: string) => {
-    try {
-      return format(parseISO(dateStr), "h:mm a");
-    } catch {
-      return "";
+  // ---- Committee meetings: split by Eastern day, then filter ----
+  const todayKey = etDayKey(new Date().toISOString()) as string;
+  const tomorrowKey = format(addDays(parseISO(todayKey), 1), "yyyy-MM-dd");
+
+  const { upcoming, past } = useMemo(() => {
+    const up: CommitteeMeeting[] = [];
+    const pa: CommitteeMeeting[] = [];
+    for (const m of meetings ?? []) {
+      const k = etDayKey(m.date);
+      if (!k || k >= todayKey) up.push(m);
+      else pa.push(m);
     }
+    up.sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
+    pa.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+    return { upcoming: up, past: pa };
+  }, [meetings, todayKey]);
+
+  const pool = when === "upcoming" ? upcoming : past;
+  const q = searchText.trim().toLowerCase();
+  const searched = useMemo(
+    () =>
+      q
+        ? pool.filter(
+            (m) =>
+              m.title?.toLowerCase().includes(q) ||
+              m.committees?.some((c) => c.name.toLowerCase().includes(q)) ||
+              m.witnesses?.some((w) => w.name.toLowerCase().includes(q) || w.organization?.toLowerCase().includes(q)),
+          )
+        : pool,
+    [pool, q],
+  );
+  const typeCounts = useMemo(() => {
+    const c = { all: searched.length, hearing: 0, markup: 0, other: 0 };
+    for (const m of searched) c[typeOf(m)]++;
+    return c;
+  }, [searched]);
+  const visible = typeFilter === "all" ? searched : searched.filter((m) => typeOf(m) === typeFilter);
+
+  const groups = useMemo(() => {
+    const out: { key: string; items: CommitteeMeeting[] }[] = [];
+    for (const m of visible) {
+      const k = etDayKey(m.date) ?? "tba";
+      const last = out[out.length - 1];
+      if (last && last.key === k) last.items.push(m);
+      else out.push({ key: k, items: [m] });
+    }
+    return out;
+  }, [visible]);
+
+  const dayLabel = (key: string) => {
+    if (key === "tba") return { title: "Date to be announced", hint: null as string | null };
+    const title = format(parseISO(key), "EEEE, MMMM d");
+    const hint = key === todayKey ? "Today" : key === tomorrowKey ? "Tomorrow" : null;
+    return { title, hint };
   };
 
-  const getMeetingUrl = (meeting: CommitteeMeeting) => {
-    const congressNum = meeting.congress || 119;
-    const chamberName = meeting.chamber?.toLowerCase() || chamber;
-    return `https://www.congress.gov/event/${congressNum}th-congress/${chamberName}-event/${meeting.eventId}`;
-  };
+  // ---- Header stats (only once the data they describe has loaded) ----
+  const activeUpcoming = upcoming.filter((m) => !isCanceled(m));
+  const status = sessionStatus(calendarData);
+  const stats = (
+    [
+      status ? { label: status, tone: "primary", testId: "stat-session-status" } : null,
+      meetings
+        ? {
+            label: `${activeUpcoming.length} ${CHAMBER_LABEL[chamber]} ${activeUpcoming.length === 1 ? "meeting" : "meetings"} ahead`,
+            testId: "stat-meetings-ahead",
+          }
+        : null,
+      meetings
+        ? (() => {
+            const h = activeUpcoming.filter((m) => typeOf(m) === "hearing").length;
+            return { label: `${h} ${h === 1 ? "hearing" : "hearings"}`, testId: "stat-hearings" };
+          })()
+        : null,
+      meetings
+        ? (() => {
+            const w = activeUpcoming.reduce((n, m) => n + (m.witnesses?.length ?? 0), 0);
+            return w > 0 ? { label: `${w} ${w === 1 ? "witness" : "witnesses"}`, testId: "stat-witnesses" } : null;
+          })()
+        : null,
+    ] as (HeaderStat | null)[]
+  ).filter((x): x is HeaderStat => x !== null);
 
-  const isPeriodCurrent = (period: CalendarPeriod) => {
-    if (!calendarData?.today) return false;
-    const today = new Date(calendarData.today);
-    const start = new Date(period.start);
-    const end = new Date(period.end);
-    return isWithinInterval(today, { start, end });
-  };
-
-  const isPeriodUpcoming = (period: CalendarPeriod) => {
-    if (!calendarData?.today) return false;
-    const today = new Date(calendarData.today);
-    const start = new Date(period.start);
-    const soon = addDays(today, 14);
-    return start > today && start <= soon;
-  };
+  const chamberLabel = CHAMBER_LABEL[chamber];
+  const filtersOn = q.length > 0 || typeFilter !== "all";
 
   return (
-    <PageShell className="space-y-6">
-      <PageHeader
-        variant="band" icon="hearings"
-        eyebrow="Legislation"
-        title="Hearings & Schedules"
-        description="Monitor the session calendar, committee hearings and floor activity to plan when to reach members."
-        className="mb-0"
-        actions={
-          <>
-            <Select value={chamber} onValueChange={(val) => {
-              setChamber(val);
-              setSearchText("");
-            }}>
-              <SelectTrigger className="w-[130px]" data-testid="select-chamber">
-                <SelectValue placeholder="Chamber" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="house">House</SelectItem>
-                <SelectItem value="senate">Senate</SelectItem>
-              </SelectContent>
-            </Select>
-            <Button
-              variant="outline"
-              onClick={() => {
-                refetchCalendar();
-                refetchMeetings();
-                refetchFloor();
-              }}
-              data-testid="button-refresh-schedule"
-            >
-              <RefreshCw className="h-4 w-4 mr-2" />
-              Refresh
-            </Button>
-          </>
-        }
-      />
-
-      {/* Current Status Banner */}
-      {calendarData?.currentPeriod && (
-        <Card className={calendarData.currentPeriod.type === "session"
-          ? "border-primary/20 bg-primary/5 shadow-none"
-          : "bg-muted/40 shadow-none"
-        }>
-          <CardContent className="p-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${calendarData.currentPeriod.type === "session" ? "bg-primary/10" : "bg-muted"}`}>
-                {calendarData.currentPeriod.type === "session" ? (
-                  <Building className="h-4 w-4 text-primary" />
-                ) : (
-                  <Plane className="h-4 w-4 text-muted-foreground" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold">
-                  Congress is currently {calendarData.currentPeriod.type === "session" ? "in session" : "in recess"}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  {calendarData.currentPeriod.description} ({format(parseISO(calendarData.currentPeriod.start), "MMM d")} – {format(parseISO(calendarData.currentPeriod.end), "MMM d, yyyy")})
-                </p>
-              </div>
-              <Badge
-                variant="outline"
-                className={calendarData.currentPeriod.type === "session"
-                  ? "border-primary/20 bg-card text-primary"
-                  : "bg-card text-muted-foreground"
-                }
-              >
-                {calendarData.currentPeriod.type === "session" ? "Members in DC" : "Members in Districts"}
-              </Badge>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
+    <PageShell>
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-          <TabsList>
-            <TabsTrigger value="calendar" className="flex items-center gap-2">
-              <CalendarDays className="h-4 w-4" />
-              Session Calendar
+        <PageHeader
+          variant="band"
+          icon="hearings"
+          eyebrow="Legislation"
+          title="Hearings & Schedules"
+          description="Committee hearings, the session calendar and floor business, so you know when members are in town."
+          stats={stats}
+          actions={
+            <>
+              <div className="flex rounded-lg bg-white/10 p-1" role="group" aria-label="Chamber">
+                {(["house", "senate"] as Chamber[]).map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={BAND_FILTER}
+                    aria-pressed={chamber === c}
+                    onClick={() => setChamber(c)}
+                    data-testid={`button-chamber-${c}`}
+                  >
+                    {CHAMBER_LABEL[c]}
+                  </button>
+                ))}
+              </div>
+              <Button variant="outline" onClick={refreshAll} disabled={refreshing} data-testid="button-refresh-schedule">
+                <RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+                Refresh
+              </Button>
+            </>
+          }
+        >
+          <TabsList className="h-auto max-w-full flex-wrap justify-start bg-white/10 p-1" aria-label="Schedule views">
+            <TabsTrigger value="committee" className={BAND_TAB} data-testid="tab-committee">
+              Committee meetings
+              {meetings && <span className="ml-1.5 tabular-nums opacity-70">{activeUpcoming.length}</span>}
             </TabsTrigger>
-            <TabsTrigger value="committee" className="flex items-center gap-2">
-              <Users className="h-4 w-4" />
-              Committee Meetings
+            <TabsTrigger value="calendar" className={BAND_TAB} data-testid="tab-calendar">
+              Session calendar
             </TabsTrigger>
-            <TabsTrigger value="floor" className="flex items-center gap-2">
-              <Gavel className="h-4 w-4" />
-              Floor Activity
+            <TabsTrigger value="floor" className={BAND_TAB} data-testid="tab-floor">
+              On the floor today
             </TabsTrigger>
           </TabsList>
-        </div>
+        </PageHeader>
 
-        <TabsContent value="calendar" className="mt-4">
-          <div className="grid gap-4 lg:grid-cols-3">
-            <Card className="lg:col-span-2">
-              <CardHeader className="p-5">
-                <CardTitle className="text-base">
-                  2026 Congressional Calendar
-                </CardTitle>
-                <CardDescription>
-                  119th Congress, 2nd Session — session weeks and district work periods
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="p-5 pt-0">
-                {calendarLoading ? (
-                  <div className="space-y-2">
-                    {[1, 2, 3, 4, 5].map((i) => (
-                      <div key={i} className="flex items-center gap-3 rounded-lg border p-3">
-                        <Skeleton className="h-4 w-4 rounded" />
-                        <div className="flex-1 space-y-1.5">
-                          <Skeleton className="h-4 w-1/3" />
-                          <Skeleton className="h-3 w-1/4" />
-                        </div>
-                        <Skeleton className="h-5 w-14 rounded-full" />
-                      </div>
-                    ))}
-                  </div>
-                ) : calendarData?.periods ? (
-                  <ScrollArea className="h-[500px]">
-                    <div className="space-y-2 pr-4">
-                      {calendarData.periods.map((period, idx) => {
-                        const isCurrent = isPeriodCurrent(period);
-                        const isUpcoming = isPeriodUpcoming(period);
-                        return (
-                          <div
-                            key={idx}
-                            className={`p-3 rounded-lg border flex items-center gap-3 ${
-                              isCurrent
-                                ? "border-primary/30 bg-primary/5"
-                                : isUpcoming
-                                  ? "bg-muted/40"
-                                  : ""
-                            }`}
-                            data-testid={`calendar-period-${idx}`}
-                          >
-                            {period.type === "session" ? (
-                              <Building className="h-4 w-4 text-primary flex-shrink-0" />
-                            ) : (
-                              <Plane className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                            )}
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-sm font-medium">{period.description}</span>
-                                {isCurrent && (
-                                  <Badge variant="outline" className="border-primary/30 text-xs text-primary">Current</Badge>
-                                )}
-                                {isUpcoming && !isCurrent && (
-                                  <Badge variant="outline" className="text-xs text-muted-foreground">Upcoming</Badge>
-                                )}
-                              </div>
-                              <p className="text-sm text-muted-foreground">
-                                {format(parseISO(period.start), "MMM d")} – {format(parseISO(period.end), "MMM d, yyyy")}
-                              </p>
-                            </div>
-                            <Badge
-                              variant="outline"
-                              className={period.type === "session"
-                                ? "shrink-0 border-primary/20 bg-primary/5 text-primary"
-                                : "shrink-0 border-transparent bg-muted text-muted-foreground"
-                              }
-                            >
-                              {period.type === "session" ? "In DC" : "District"}
-                            </Badge>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </ScrollArea>
-                ) : (
-                  <div className="flex flex-col items-center justify-center py-12 text-center">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-                      <CalendarDays className="h-5 w-5 text-muted-foreground" />
-                    </div>
-                    <p className="mt-4 text-sm font-semibold">Calendar data not available</p>
-                    <p className="mt-1 text-sm text-muted-foreground">Try refreshing in a moment.</p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            <div className="space-y-4">
-              <Card>
-                <CardHeader className="p-5">
-                  <CardTitle className="text-base">
-                    Meeting Planning Tips
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="p-5 pt-0">
-                  <div className="space-y-3">
-                    <div className="flex items-start gap-2.5">
-                      <Building className="h-4 w-4 shrink-0 text-primary mt-0.5" />
-                      <div>
-                        <p className="font-medium text-sm">During Session</p>
-                        <p className="text-sm text-muted-foreground">
-                          Members are in Washington, D.C. Best for meetings at Capitol Hill offices. Tuesday–Thursday are typically busiest.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-2.5">
-                      <Plane className="h-4 w-4 shrink-0 text-muted-foreground mt-0.5" />
-                      <div>
-                        <p className="font-medium text-sm">During Recess</p>
-                        <p className="text-sm text-muted-foreground">
-                          Members return to home districts. Ideal for local meetings and town halls.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {calendarData?.nextPeriod && (
-                <Card>
-                  <CardHeader className="p-5">
-                    <CardTitle className="text-base">
-                      Coming Up
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="p-5 pt-0">
-                    <div className="flex items-center gap-3">
-                      {calendarData.nextPeriod.type === "session" ? (
-                        <Building className="h-4 w-4 shrink-0 text-primary" />
-                      ) : (
-                        <Plane className="h-4 w-4 shrink-0 text-muted-foreground" />
-                      )}
-                      <div>
-                        <p className="text-sm font-medium">{calendarData.nextPeriod.description}</p>
-                        <p className="text-sm text-muted-foreground">
-                          Starts {format(parseISO(calendarData.nextPeriod.start), "MMMM d, yyyy")}
-                        </p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
+        {/* ---------------- Committee meetings ---------------- */}
+        <TabsContent value="committee" className="mt-0 space-y-4">
+          <div className="flex flex-col gap-3 rounded-xl border bg-card p-3 shadow-sm lg:flex-row lg:items-center">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Search committee, topic or witness"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                className="pl-9 pr-9"
+                aria-label="Search committee meetings"
+                data-testid="input-meeting-search"
+              />
+              {searchText && (
+                <button
+                  type="button"
+                  onClick={() => setSearchText("")}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+                  aria-label="Clear search"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex rounded-lg bg-muted p-1" role="group" aria-label="When">
+                <button type="button" className={CHIP} aria-pressed={when === "upcoming"} onClick={() => setWhen("upcoming")} data-testid="button-when-upcoming">
+                  Coming up
+                  {meetings && <span className="tabular-nums opacity-70">{upcoming.length}</span>}
+                </button>
+                <button type="button" className={CHIP} aria-pressed={when === "past"} onClick={() => setWhen("past")} data-testid="button-when-past">
+                  Recent
+                  {meetings && <span className="tabular-nums opacity-70">{past.length}</span>}
+                </button>
+              </div>
+              <div className="flex flex-wrap rounded-lg bg-muted p-1" role="group" aria-label="Meeting type">
+                {(
+                  [
+                    ["all", "All"],
+                    ["hearing", "Hearings"],
+                    ["markup", "Markups"],
+                    ["other", "Other"],
+                  ] as [TypeFilter, string][]
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={CHIP}
+                    aria-pressed={typeFilter === id}
+                    onClick={() => setTypeFilter(id)}
+                    data-testid={`button-type-${id}`}
+                  >
+                    {label}
+                    {meetings && <span className="tabular-nums opacity-70">{typeCounts[id]}</span>}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
-        </TabsContent>
 
-        <TabsContent value="committee" className="mt-4">
-          <Card>
-            <CardHeader className="p-5 space-y-0">
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <CardTitle className="text-base">
-                  {chamber === "house" ? "House" : "Senate"} Committee Meetings
-                </CardTitle>
-                <div className="relative w-full lg:w-[300px]">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search by title, committee, witness..."
-                    value={searchText}
-                    onChange={(e) => setSearchText(e.target.value)}
-                    className="pl-9 w-full"
-                    data-testid="input-meeting-search"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-4 pt-4 border-t">
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <CalendarRange className="h-4 w-4" />
-                  <span className="font-medium">Date range</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div>
-                    <Label htmlFor="start-date" className="sr-only">Start Date</Label>
-                    <Input
-                      id="start-date"
-                      type="date"
-                      value={startDate}
-                      onChange={(e) => setStartDate(e.target.value)}
-                      className="w-[150px]"
-                      data-testid="input-start-date"
-                    />
-                  </div>
-                  <span className="text-sm text-muted-foreground">to</span>
-                  <div>
-                    <Label htmlFor="end-date" className="sr-only">End Date</Label>
-                    <Input
-                      id="end-date"
-                      type="date"
-                      value={endDate}
-                      onChange={(e) => setEndDate(e.target.value)}
-                      className="w-[150px]"
-                      data-testid="input-end-date"
-                    />
-                  </div>
-                  {(startDate || endDate) && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={clearDateRange}
-                      aria-label="Clear date range"
-                      data-testid="button-clear-dates"
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
-                  )}
-                </div>
-              </div>
-
-              <p className="text-sm text-muted-foreground mt-3">
-                {startDate || endDate
-                  ? `Showing meetings ${startDate ? `from ${format(parseISO(startDate), "MMM d, yyyy")}` : ""} ${endDate ? `to ${format(parseISO(endDate), "MMM d, yyyy")}` : ""}`
-                  : "Showing up to 30 most recent meetings with full details"
-                }
-              </p>
-            </CardHeader>
-            <CardContent className="p-5 pt-0">
-              {meetingsLoading ? (
-                <div className="space-y-3">
-                  {[1, 2, 3, 4, 5].map((i) => (
-                    <div key={i} className="p-4 border rounded-lg space-y-2">
-                      <div className="flex gap-2">
-                        <Skeleton className="h-5 w-20 rounded-full" />
-                        <Skeleton className="h-5 w-16 rounded-full" />
-                      </div>
-                      <Skeleton className="h-5 w-3/4" />
-                      <Skeleton className="h-4 w-1/2" />
-                      <Skeleton className="h-4 w-1/3" />
-                    </div>
-                  ))}
-                </div>
-              ) : committeeMeetings && committeeMeetings.length > 0 ? (
-                <ScrollArea className="h-[600px]">
-                  <div className="space-y-3 pr-4">
-                    {committeeMeetings.map((meeting) => (
-                      <Card
-                        key={meeting.eventId}
-                        className="hover-elevate shadow-none"
-                        data-testid={`meeting-card-${meeting.eventId}`}
-                      >
-                        <CardContent className="p-4">
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2 mb-2 flex-wrap">
-                                {meeting.meetingStatus && (
-                                  <Badge variant="outline" className={`text-xs font-medium ${getStatusColor(meeting.meetingStatus)}`}>
-                                    {meeting.meetingStatus}
-                                  </Badge>
-                                )}
-                                {meeting.type && (
-                                  <Badge variant="outline" className="text-xs font-normal text-muted-foreground">
-                                    {meeting.type}
-                                  </Badge>
-                                )}
-                              </div>
-
-                              {meeting.committees && meeting.committees.length > 0 && (
-                                <h3 className="font-semibold text-base leading-snug mb-1">
-                                  {meeting.committees[0].name}
-                                </h3>
-                              )}
-
-                              {meeting.title && (
-                                <p className="text-sm text-muted-foreground mb-2 line-clamp-2">
-                                  {meeting.title}
-                                </p>
-                              )}
-
-                              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-                                {meeting.date && (
-                                  <span className="flex items-center gap-1.5">
-                                    <Calendar className="h-3.5 w-3.5" />
-                                    {formatMeetingDate(meeting.date)}
-                                  </span>
-                                )}
-                                {meeting.date && (
-                                  <span className="flex items-center gap-1.5">
-                                    <Clock className="h-3.5 w-3.5" />
-                                    {formatMeetingTime(meeting.date)}
-                                  </span>
-                                )}
-                                {meeting.location && (meeting.location.room || meeting.location.building) && (
-                                  <span className="flex items-center gap-1.5">
-                                    <MapPin className="h-3.5 w-3.5" />
-                                    {meeting.location.room && `Room ${meeting.location.room}`}
-                                    {meeting.location.room && meeting.location.building && ", "}
-                                    {meeting.location.building}
-                                  </span>
-                                )}
-                              </div>
-
-                              {meeting.witnesses && meeting.witnesses.length > 0 && (
-                                <div className="mt-3 pt-3 border-t">
-                                  <p className="text-xs font-medium text-muted-foreground mb-2 flex items-center gap-1">
-                                    <Users className="h-3 w-3" />
-                                    Witnesses ({meeting.witnesses.length})
-                                  </p>
-                                  <div className="flex flex-wrap gap-1">
-                                    {meeting.witnesses.slice(0, 4).map((witness, idx) => (
-                                      <Badge key={idx} variant="secondary" className="max-w-full text-xs font-normal">
-                                        <span className="truncate">
-                                          {witness.name}
-                                          {witness.position && ` - ${witness.position}`}
-                                        </span>
-                                      </Badge>
-                                    ))}
-                                    {meeting.witnesses.length > 4 && (
-                                      <Badge variant="outline" className="text-xs font-normal text-muted-foreground">
-                                        +{meeting.witnesses.length - 4} more
-                                      </Badge>
-                                    )}
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-1 flex-shrink-0">
-                              <Button variant="ghost" size="icon" asChild>
-                                <a
-                                  href={getMeetingUrl(meeting)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  aria-label="Open on Congress.gov"
-                                  data-testid={`link-meeting-${meeting.eventId}`}
-                                >
-                                  <ExternalLink className="h-4 w-4" />
-                                </a>
-                              </Button>
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    aria-label="Meeting actions"
-                                    data-testid={`button-meeting-actions-${meeting.eventId}`}
-                                  >
-                                    <MoreVertical className="h-4 w-4" />
-                                  </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                  {portals && portals.length > 0 && (
-                                    <>
-                                      <DropdownMenuLabel className="flex items-center gap-2">
-                                        <Share2 className="h-4 w-4" />
-                                        Assign to Portal
-                                      </DropdownMenuLabel>
-                                      <DropdownMenuSeparator />
-                                      {portals.map((portal) => (
-                                        <DropdownMenuItem
-                                          key={portal.id}
-                                          onClick={() => assignToPortalMutation.mutate({ meeting, portalId: portal.id })}
-                                          data-testid={`menu-assign-meeting-portal-${portal.id}`}
-                                          className="flex items-center justify-between"
-                                        >
-                                          <span>{portal.name}</span>
-                                          {isMeetingAssigned(meeting.eventId, portal.id, meeting.chamber) && (
-                                            <Check className="h-4 w-4 text-primary" />
-                                          )}
-                                        </DropdownMenuItem>
-                                      ))}
-                                    </>
-                                  )}
-                                  {(!portals || portals.length === 0) && (
-                                    <DropdownMenuItem disabled>
-                                      No portals available
-                                    </DropdownMenuItem>
-                                  )}
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            </div>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </div>
-                </ScrollArea>
-              ) : meetingsError ? (
-                <div className="flex flex-col items-center justify-center py-12 text-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                    <Calendar className="h-5 w-5 text-destructive" />
-                  </div>
-                  <p className="mt-4 text-sm font-semibold">Failed to load committee meetings</p>
-                  <p className="mt-1 text-sm text-muted-foreground">Please try again in a moment.</p>
-                  <Button variant="outline" size="sm" className="mt-4" onClick={() => refetchMeetings()}>
-                    <RefreshCw className="h-4 w-4 mr-2" />
-                    Retry
-                  </Button>
-                </div>
-              ) : (
-                <div className="flex flex-col items-center justify-center py-12 text-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-                    <Calendar className="h-5 w-5 text-muted-foreground" />
-                  </div>
-                  <p className="mt-4 text-sm font-semibold">No committee meetings found</p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {searchText ? "Try a different search term." : "Check back later for updates."}
-                  </p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="floor" className="mt-4">
-          {/* Session Status Context */}
-          {calendarData?.currentPeriod && calendarData.currentPeriod.type === "recess" && (
-            <div className="mb-4 flex items-start gap-3 rounded-lg border border-primary/20 bg-primary/5 p-4">
-              <Info className="h-4 w-4 shrink-0 text-primary mt-0.5" />
-              <div>
-                <p className="text-sm font-semibold">
-                  Congress is currently in recess
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  Floor activity is typically paused during {calendarData.currentPeriod.description}.
-                  Members return on {calendarData.nextPeriod ? format(parseISO(calendarData.nextPeriod.start), "MMMM d, yyyy") : "their next scheduled session"}.
-                </p>
-              </div>
-            </div>
+          {meetingsQuery.isError && meetings && (
+            <p className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300" role="status">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              We couldn't refresh the meetings, so this is the last copy we loaded.
+            </p>
           )}
 
-          <div className="grid gap-4 md:grid-cols-2">
-            {floorLoading ? (
-              <>
-                {[1, 2].map((i) => (
-                  <Card key={i}>
-                    <CardHeader className="p-5">
-                      <Skeleton className="h-5 w-1/2" />
-                      <Skeleton className="h-4 w-2/3" />
-                    </CardHeader>
-                    <CardContent className="p-5 pt-0 space-y-3">
-                      {[1, 2, 3].map((j) => (
-                        <div key={j} className="p-3 border rounded-lg space-y-2">
-                          <Skeleton className="h-4 w-full" />
-                          <Skeleton className="h-3 w-1/3" />
-                        </div>
-                      ))}
-                    </CardContent>
-                  </Card>
-                ))}
-              </>
-            ) : floorActivity && floorActivity.length > 0 ? (
-              floorActivity.map((feed, idx) => (
-                <Card key={idx}>
-                  <CardHeader className="p-5">
-                    <CardTitle className="text-base">
-                      {feed.source}
-                    </CardTitle>
-                    <CardDescription>
-                      Latest updates from congressional RSS feeds
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="p-5 pt-0">
-                    {feed.error ? (
-                      <div className="flex flex-col items-center justify-center py-8 text-center">
-                        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                          <FileText className="h-5 w-5 text-destructive" />
-                        </div>
-                        <p className="mt-4 text-sm font-semibold">Failed to load feed</p>
-                        <p className="mt-1 text-sm text-muted-foreground">Try refreshing in a moment.</p>
-                      </div>
-                    ) : feed.items && feed.items.length > 0 ? (
-                      <ScrollArea className="h-[400px]">
-                        <div className="space-y-2 pr-4">
-                          {feed.items.map((item, itemIdx) => (
-                            <div
-                              key={itemIdx}
-                              className="p-3 border rounded-lg hover-elevate"
-                              data-testid={`floor-item-${idx}-${itemIdx}`}
-                            >
-                              <a
-                                href={item.link}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-sm font-medium hover:text-primary line-clamp-2"
-                              >
-                                {item.title}
-                              </a>
-                              {item.pubDate && (
-                                <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
-                                  <Clock className="h-3 w-3" />
-                                  {format(new Date(item.pubDate), "MMM d, yyyy h:mm a")}
-                                </p>
-                              )}
-                              {item.content && (
-                                <p className="text-sm text-muted-foreground mt-2 line-clamp-3">
-                                  {item.content}
-                                </p>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </ScrollArea>
-                    ) : (
-                      <div className="flex flex-col items-center justify-center py-8 text-center">
-                        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-                          <Gavel className="h-5 w-5 text-muted-foreground" />
-                        </div>
-                        <p className="mt-4 text-sm font-semibold">No recent floor activity</p>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                          {calendarData?.currentPeriod?.type === "recess"
-                            ? "Activity resumes when Congress returns to session."
-                            : "Check back for updates during session."}
-                        </p>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              ))
-            ) : floorError ? (
-              <Card className="md:col-span-2">
-                <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                    <FileText className="h-5 w-5 text-destructive" />
-                  </div>
-                  <p className="mt-4 text-sm font-semibold">Failed to load floor activity</p>
-                  <p className="mt-1 text-sm text-muted-foreground">Please try again in a moment.</p>
-                  <Button variant="outline" size="sm" className="mt-4" onClick={() => refetchFloor()}>
-                    <RefreshCw className="h-4 w-4 mr-2" />
-                    Retry
+          {!meetings && meetingsQuery.isLoading ? (
+            <MeetingListSkeleton />
+          ) : !meetings && meetingsQuery.isError ? (
+            <LoadError what="committee meetings" onRetry={() => meetingsQuery.refetch()} />
+          ) : meetings && meetings.length === 0 ? (
+            <EmptyState
+              icon="hearings"
+              title={`No ${chamberLabel} committee meetings posted`}
+              description="Committees post hearing notices about a week ahead. They'll show up here as soon as Congress.gov has them."
+              testId="empty-meetings"
+            />
+          ) : visible.length === 0 ? (
+            filtersOn ? (
+              <div className="flex flex-col items-center rounded-xl border bg-card px-6 py-10 text-center shadow-sm" data-testid="no-match-meetings">
+                <p className="text-base font-semibold text-foreground">
+                  {q ? <>No {when === "upcoming" ? "upcoming" : "recent"} meetings match “{searchText.trim()}”</> : "No meetings of that type"}
+                </p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Try another word, or look at {when === "upcoming" ? "recent" : "upcoming"} meetings.
+                </p>
+                <div className="mt-4 flex gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setSearchText("");
+                      setTypeFilter("all");
+                    }}
+                  >
+                    Clear filters
                   </Button>
-                </CardContent>
-              </Card>
+                  <Button variant="ghost" onClick={() => setWhen(when === "upcoming" ? "past" : "upcoming")}>
+                    See {when === "upcoming" ? "recent" : "upcoming"} meetings
+                  </Button>
+                </div>
+              </div>
             ) : (
-              <Card className="md:col-span-2">
-                <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-                    <FileText className="h-5 w-5 text-muted-foreground" />
-                  </div>
-                  <p className="mt-4 text-sm font-semibold">No floor activity data available</p>
-                  <p className="mt-1 text-sm text-muted-foreground">Floor updates will appear here as the chambers post them.</p>
-                </CardContent>
-              </Card>
-            )}
-          </div>
+              <EmptyState
+                icon="hearings"
+                title={when === "upcoming" ? `Nothing on the ${chamberLabel} schedule yet` : "No recent meetings"}
+                description={
+                  when === "upcoming"
+                    ? "Committees usually post hearing notices about a week ahead. Check back, or look at what happened recently."
+                    : "Meetings from the last few weeks will show up here."
+                }
+                action={
+                  when === "upcoming" && past.length > 0 ? (
+                    <Button variant="outline" onClick={() => setWhen("past")}>
+                      See recent meetings
+                    </Button>
+                  ) : undefined
+                }
+                testId="empty-meetings-when"
+              />
+            )
+          ) : (
+            <div
+              className={`space-y-6 transition-opacity ${meetingsPending ? "opacity-60" : ""}`}
+              aria-busy={meetingsPending || undefined}
+            >
+              <SectionHeader
+                title={`${when === "upcoming" ? "Coming up" : "Recent"} in the ${chamberLabel}`}
+                count={visible.length}
+                description="Times are Eastern. From Congress.gov, refreshed every 10 minutes."
+                className="mb-0"
+              />
+              {groups.map((g) => {
+                const { title, hint } = dayLabel(g.key);
+                return (
+                  <section key={g.key} aria-label={title}>
+                    <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">
+                      {title}
+                      {hint && (
+                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-primary">
+                          {hint}
+                        </span>
+                      )}
+                      <span className="text-xs font-normal text-muted-foreground">
+                        {g.items.length} {g.items.length === 1 ? "meeting" : "meetings"}
+                      </span>
+                    </h3>
+                    <div className="grid gap-3 xl:grid-cols-2">
+                      {g.items.map((m) => (
+                        <MeetingCard
+                          key={`${m.chamber}-${m.eventId}`}
+                          meeting={m}
+                          portals={portals}
+                          isAssigned={(pid) => isAssigned(m, pid)}
+                          onAssign={(pid) => assignToPortal.mutate({ meeting: m, portalId: pid })}
+                          assigning={assignToPortal.isPending}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          )}
+        </TabsContent>
+
+        {/* ---------------- Session calendar ---------------- */}
+        <TabsContent value="calendar" className="mt-0">
+          {calendarQuery.isLoading ? (
+            <div className="space-y-3" aria-busy="true" aria-label="Loading calendar">
+              <Skeleton className="h-24 w-full rounded-xl" />
+              {[0, 1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-16 w-full rounded-xl" />
+              ))}
+            </div>
+          ) : calendarQuery.isError || !calendarData?.periods?.length ? (
+            <LoadError what="the session calendar" onRetry={() => calendarQuery.refetch()} />
+          ) : (
+            <SessionCalendar cal={calendarData} />
+          )}
+        </TabsContent>
+
+        {/* ---------------- Floor today ---------------- */}
+        <TabsContent value="floor" className="mt-0">
+          <FloorToday
+            feeds={floorQuery.data}
+            loading={floorQuery.isLoading}
+            error={floorQuery.isError}
+            onRetry={() => floorQuery.refetch()}
+            cal={calendarData}
+          />
         </TabsContent>
       </Tabs>
     </PageShell>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+const TYPE_STYLE: Record<Exclude<TypeFilter, "all">, string> = {
+  hearing: "bg-primary/10 text-primary",
+  markup: "bg-[#A53B39]/10 text-[#A53B39] dark:bg-[#A53B39]/25 dark:text-[#F0A5A2]",
+  other: "bg-muted text-muted-foreground",
+};
+
+function MeetingCard({
+  meeting: m,
+  portals,
+  isAssigned,
+  onAssign,
+  assigning,
+}: {
+  meeting: CommitteeMeeting;
+  portals: ClientPortal[] | undefined;
+  isAssigned: (portalId: string) => boolean;
+  onAssign: (portalId: string) => void;
+  assigning: boolean;
+}) {
+  const [showAllWitnesses, setShowAllWitnesses] = useState(false);
+  const canceled = isCanceled(m);
+  const status = (m.meetingStatus || "").toLowerCase();
+  const time = etTime(m.date);
+  const committees = m.committees ?? [];
+  const witnesses = m.witnesses ?? [];
+  const shownWitnesses = showAllWitnesses ? witnesses : witnesses.slice(0, 3);
+  const where = [m.location?.room ? `Room ${m.location.room}` : null, m.location?.building].filter(Boolean).join(", ");
+  const kind = typeOf(m);
+
+  return (
+    <article
+      className={`flex gap-4 rounded-xl border bg-card p-4 shadow-sm transition hover:border-primary/40 hover:shadow-md ${canceled ? "opacity-70" : ""}`}
+      data-testid={`meeting-card-${m.eventId}`}
+    >
+      <div
+        className="flex w-[4.5rem] shrink-0 flex-col items-center justify-center self-start rounded-lg bg-[#14253D] px-1.5 py-2.5 text-center text-white shadow-sm dark:bg-white/10"
+        aria-hidden
+      >
+        <span className="text-[15px] font-bold leading-none tabular-nums">{time ? time.replace(/\s?[AP]M$/i, "") : "TBA"}</span>
+        <span className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-white/70">
+          {time ? `${/PM$/i.test(time) ? "PM" : "AM"} ET` : "Time"}
+        </span>
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {m.type && (
+              <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${TYPE_STYLE[kind]}`}>{m.type}</span>
+            )}
+            {m.meetingStatus && status !== "scheduled" && (
+              <Badge
+                variant="outline"
+                className={
+                  canceled
+                    ? "border-transparent bg-muted text-xs text-muted-foreground line-through"
+                    : "border-amber-500/30 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-400"
+                }
+              >
+                {m.meetingStatus}
+              </Badge>
+            )}
+            <span className="sr-only">{time ? `at ${time} Eastern` : "time to be announced"}</span>
+          </div>
+          <div className="-mr-2 -mt-1 flex shrink-0 items-center">
+            <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
+              <a
+                href={meetingUrl(m)}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Open on Congress.gov"
+                title="Open on Congress.gov"
+                data-testid={`link-meeting-${m.eventId}`}
+              >
+                <ExternalLink className="h-4 w-4" />
+              </a>
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Meeting actions" data-testid={`button-meeting-actions-${m.eventId}`}>
+                  <MoreHorizontal className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-60">
+                <DropdownMenuLabel className="flex items-center gap-2">
+                  <Share2 className="h-4 w-4" />
+                  Share to a client portal
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {portals && portals.length > 0 ? (
+                  portals.map((portal) => {
+                    const done = isAssigned(portal.id);
+                    return (
+                      <DropdownMenuItem
+                        key={portal.id}
+                        disabled={assigning || done}
+                        onSelect={() => onAssign(portal.id)}
+                        className="flex items-center justify-between gap-2"
+                        data-testid={`menu-assign-meeting-portal-${portal.id}`}
+                      >
+                        <span className="truncate">{portal.name}</span>
+                        {done && <Check className="h-4 w-4 shrink-0 text-primary" aria-label="Already shared" />}
+                      </DropdownMenuItem>
+                    );
+                  })
+                ) : (
+                  <DropdownMenuItem disabled>No client portals yet</DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+
+        <h4 className={`mt-1.5 text-[15px] font-semibold leading-snug text-foreground ${canceled ? "line-through decoration-muted-foreground/60" : ""}`}>
+          {committees[0]?.name || `${CHAMBER_LABEL[(m.chamber || "house").toLowerCase() as Chamber] ?? ""} committee meeting`}
+          {committees.length > 1 && (
+            <span className="font-normal text-muted-foreground"> + {committees.length - 1} more</span>
+          )}
+        </h4>
+        {m.title && <p className="mt-1 line-clamp-2 text-sm text-foreground/80">{m.title}</p>}
+
+        {(where || (m.documentCount ?? 0) > 0 || m.videoUrl) && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            {where && (
+              <span className="flex min-w-0 items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className="truncate">{where}</span>
+              </span>
+            )}
+            {(m.documentCount ?? 0) > 0 && (
+              <a href={meetingUrl(m)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 hover:text-primary">
+                <FileText className="h-3.5 w-3.5" aria-hidden />
+                {m.documentCount} {m.documentCount === 1 ? "document" : "documents"}
+              </a>
+            )}
+            {m.videoUrl && (
+              <a href={m.videoUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 hover:text-primary">
+                <PlayCircle className="h-3.5 w-3.5" aria-hidden />
+                Video
+              </a>
+            )}
+          </div>
+        )}
+
+        {witnesses.length > 0 && (
+          <div className="mt-3 border-t pt-3">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              {witnesses.length} {witnesses.length === 1 ? "witness" : "witnesses"}
+            </p>
+            <ul className="mt-1.5 space-y-1">
+              {shownWitnesses.map((w, i) => {
+                const detail = [w.position, w.organization].filter(Boolean).join(", ");
+                return (
+                  <li key={i} className="text-sm leading-snug">
+                    <span className="font-medium text-foreground">{w.name}</span>
+                    {detail && <span className="text-muted-foreground"> · {detail}</span>}
+                  </li>
+                );
+              })}
+            </ul>
+            {witnesses.length > 3 && (
+              <button
+                type="button"
+                onClick={() => setShowAllWitnesses((v) => !v)}
+                className="mt-1.5 text-xs font-medium text-primary hover:underline"
+                aria-expanded={showAllWitnesses}
+              >
+                {showAllWitnesses ? "Show fewer" : `Show all ${witnesses.length}`}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function MeetingListSkeleton() {
+  return (
+    <div className="space-y-6" aria-busy="true" aria-label="Loading committee meetings">
+      {[0, 1].map((g) => (
+        <div key={g}>
+          <Skeleton className="mb-2 h-4 w-48" />
+          <div className="grid gap-3 xl:grid-cols-2">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="flex gap-4 rounded-xl border bg-card p-4 shadow-sm">
+                <Skeleton className="h-14 w-[4.5rem] shrink-0 rounded-lg" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-20" />
+                  <Skeleton className="h-4 w-3/4" />
+                  <Skeleton className="h-3.5 w-full" />
+                  <Skeleton className="h-3.5 w-1/2" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LoadError({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div className="flex flex-col items-center rounded-xl border bg-card px-6 py-10 text-center shadow-sm" role="alert">
+      <p className="text-base font-semibold text-foreground">We couldn't load {what}</p>
+      <p className="mt-1 max-w-md text-sm text-muted-foreground">This is usually a brief hiccup on our side or at Congress.gov. Try again in a moment.</p>
+      <Button variant="outline" className="mt-4" onClick={onRetry}>
+        <RefreshCw className="mr-2 h-4 w-4" />
+        Try again
+      </Button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function SessionCalendar({ cal }: { cal: CongressionalCalendar }) {
+  const [showEarlier, setShowEarlier] = useState(false);
+  const today = cal.today;
+  const periods = cal.periods;
+  const firstAhead = periods.findIndex((p) => p.end >= today);
+  const earlierCount = firstAhead === -1 ? periods.length : firstAhead;
+  const shown = showEarlier || firstAhead === -1 ? periods : periods.slice(firstAhead);
+
+  const sessionDaysLeft = useMemo(() => {
+    let n = 0;
+    for (const p of periods) {
+      if (p.type !== "session" || p.end < today) continue;
+      const start = p.start > today ? p.start : today;
+      n += eachDayOfInterval({ start: parseISO(start), end: parseISO(p.end) }).filter((d) => !isWeekend(d)).length;
+    }
+    return n;
+  }, [periods, today]);
+
+  const next = cal.nextPeriod;
+  const daysToNext = next ? differenceInCalendarDays(parseISO(next.start), parseISO(today)) : null;
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-3">
+      <div className="space-y-4 lg:col-span-2">
+        <SectionHeader
+          title={`${cal.year} congressional calendar`}
+          description={`${ordinal(cal.congress)} Congress, ${ordinal(cal.session)} session. Blue weeks are in D.C.; gray weeks are district work periods.`}
+          className="mb-0"
+        />
+        <YearStrip cal={cal} />
+
+        {earlierCount > 0 && firstAhead !== -1 && (
+          <button
+            type="button"
+            onClick={() => setShowEarlier((v) => !v)}
+            className="text-sm font-medium text-primary hover:underline"
+            aria-expanded={showEarlier}
+            data-testid="button-show-earlier-periods"
+          >
+            {showEarlier ? "Hide earlier periods" : `Show ${earlierCount} earlier ${earlierCount === 1 ? "period" : "periods"} this year`}
+          </button>
+        )}
+
+        <ol className="grid gap-2 md:grid-cols-2">
+          {shown.map((p) => {
+            const current = p.start <= today && p.end >= today;
+            const done = p.end < today;
+            const session = p.type === "session";
+            return (
+              <li
+                key={`${p.start}-${p.end}`}
+                className={`flex items-center gap-3 overflow-hidden rounded-xl border bg-card p-3 pl-0 shadow-sm ${current ? "ring-2 ring-primary/50" : ""} ${done ? "opacity-60" : ""}`}
+                data-testid={`calendar-period-${p.start}`}
+              >
+                <span aria-hidden className={`h-10 w-1.5 shrink-0 rounded-r ${session ? "bg-[#078ACB]" : "bg-foreground/20"}`} />
+                {session ? (
+                  <Building className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+                ) : (
+                  <Plane className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-2 truncate text-sm font-semibold text-foreground">
+                    <span className="truncate">{p.description}</span>
+                    {current && (
+                      <span className="shrink-0 rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary-foreground">Now</span>
+                    )}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {format(parseISO(p.start), "MMM d")} – {format(parseISO(p.end), "MMM d")}
+                  </p>
+                </div>
+                <span
+                  className={`mr-3 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${session ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}
+                >
+                  {session ? "In D.C." : "In districts"}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+
+      <aside className="space-y-4">
+        {next && (
+          <div className="rounded-xl border bg-card p-5 shadow-sm">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-primary">Next up</p>
+            <p className="mt-1 text-lg font-bold leading-tight text-foreground">{next.description}</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {format(parseISO(next.start), "EEEE, MMMM d")}
+              {daysToNext !== null && daysToNext >= 0 && (
+                <> · {daysToNext === 0 ? "today" : daysToNext === 1 ? "tomorrow" : `in ${daysToNext} days`}</>
+              )}
+            </p>
+          </div>
+        )}
+        <div className="rounded-xl border bg-card p-5 shadow-sm">
+          <p className="text-3xl font-bold tabular-nums tracking-tight text-foreground">{sessionDaysLeft}</p>
+          <p className="text-sm text-muted-foreground">
+            weekdays left in session in {cal.year}
+          </p>
+        </div>
+        <div className="rounded-xl border bg-card p-5 shadow-sm">
+          <h3 className="text-sm font-bold text-foreground">Planning meetings</h3>
+          <div className="mt-3 space-y-3">
+            <div className="flex items-start gap-2.5">
+              <Building className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+              <p className="text-sm text-muted-foreground">
+                <span className="font-medium text-foreground">In session:</span> members are in Washington. Hill meetings work best Tuesday to Thursday.
+              </p>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <Plane className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+              <p className="text-sm text-muted-foreground">
+                <span className="font-medium text-foreground">District work periods:</span> members are home. Good for local meetings, site visits and town halls.
+              </p>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+function YearStrip({ cal }: { cal: CongressionalCalendar }) {
+  const yearStart = new Date(cal.year, 0, 1);
+  const days = getDaysInYear(yearStart);
+  const pct = (dateStr: string) => (differenceInCalendarDays(parseISO(dateStr), yearStart) / days) * 100;
+  const todayPct = pct(cal.today);
+  const todayInYear = todayPct >= 0 && todayPct <= 100;
+
+  return (
+    <div className="rounded-xl border bg-card p-4 shadow-sm">
+      <div className="relative h-7 overflow-hidden rounded-md bg-muted" aria-hidden>
+        {cal.periods.map((p) => {
+          const left = Math.max(0, pct(p.start));
+          const width = Math.max(0.3, pct(p.end) - pct(p.start) + 100 / days);
+          return (
+            <span
+              key={`${p.start}-${p.end}`}
+              title={`${p.description}: ${format(parseISO(p.start), "MMM d")} – ${format(parseISO(p.end), "MMM d")}`}
+              className={`absolute inset-y-0 ${p.type === "session" ? "bg-[#078ACB]" : "bg-foreground/15"}`}
+              style={{ left: `${left}%`, width: `${width}%` }}
+            />
+          );
+        })}
+        {todayInYear && (
+          <span className="absolute inset-y-0 w-0.5 bg-[#14253D] dark:bg-white" style={{ left: `${todayPct}%` }} />
+        )}
+      </div>
+      <div className="relative mt-1.5 h-4 text-[10px] font-medium uppercase tracking-wide text-muted-foreground" aria-hidden>
+        {Array.from({ length: 12 }).map((_, i) => (
+          <span key={i} className="absolute" style={{ left: `${(differenceInCalendarDays(new Date(cal.year, i, 1), yearStart) / days) * 100}%` }}>
+            {format(new Date(cal.year, i, 1), "MMM")}
+          </span>
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm bg-[#078ACB]" aria-hidden />
+          In session
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm bg-foreground/15" aria-hidden />
+          District work period
+        </span>
+        {todayInYear && (
+          <span className="flex items-center gap-1.5">
+            <span className="h-3 w-0.5 bg-[#14253D] dark:bg-white" aria-hidden />
+            Today
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function FloorToday({
+  feeds,
+  loading,
+  error,
+  onRetry,
+  cal,
+}: {
+  feeds: FloorActivity[] | undefined;
+  loading: boolean;
+  error: boolean;
+  onRetry: () => void;
+  cal: CongressionalCalendar | undefined;
+}) {
+  if (loading) {
+    return (
+      <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading floor activity">
+        {[0, 1].map((i) => (
+          <div key={i} className="space-y-3 rounded-xl border bg-card p-5 shadow-sm">
+            <Skeleton className="h-5 w-1/3" />
+            {[0, 1, 2].map((j) => (
+              <Skeleton key={j} className="h-12 w-full" />
+            ))}
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (error || !feeds) return <LoadError what="floor activity" onRetry={onRetry} />;
+
+  const total = feeds.reduce((n, f) => n + (f.items?.length ?? 0), 0);
+  const anyFailed = feeds.some((f) => f.error);
+  const inSession = cal?.currentPeriod?.type === "session";
+  const back = cal?.nextPeriod?.type === "session" ? cal.nextPeriod.start : null;
+
+  if (total === 0 && !anyFailed) {
+    return (
+      <EmptyState
+        icon="hearings"
+        title="Nothing on the floor today"
+        description={
+          inSession
+            ? "The House and Senate post bills and nominations here as they come up. Check back later in the day."
+            : `Congress isn't meeting today. Floor business shows up here on days the chambers meet${back ? ` — next on ${format(parseISO(back), "EEEE, MMMM d")}` : ""}.`
+        }
+        testId="empty-floor"
+      />
+    );
+  }
+
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {feeds.map((feed) => (
+        <section key={feed.source} className="rounded-xl border bg-card p-5 shadow-sm" aria-label={feed.source}>
+          <SectionHeader title={feed.source} count={feed.items?.length ?? 0} description="From Congress.gov's floor feed" />
+          {feed.error ? (
+            <p className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              We couldn't reach this feed. Try Refresh in a moment.
+            </p>
+          ) : feed.items.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">Nothing posted yet today.</p>
+          ) : (
+            <ul className="space-y-2">
+              {feed.items.map((item, i) => (
+                <li key={`${item.link}-${i}`}>
+                  <a
+                    href={item.link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block rounded-lg border p-3 transition hover:border-primary/40 hover:bg-muted/40"
+                    data-testid={`floor-item-${feed.source}-${i}`}
+                  >
+                    <span className="line-clamp-2 text-sm font-medium text-foreground">{item.title}</span>
+                    {item.pubDate && !Number.isNaN(new Date(item.pubDate).getTime()) && (
+                      <span className="mt-1 block text-xs text-muted-foreground">{format(new Date(item.pubDate), "MMM d, h:mm a")}</span>
+                    )}
+                    {item.content && <span className="mt-1.5 line-clamp-2 block text-sm text-muted-foreground">{item.content}</span>}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ))}
+    </div>
   );
 }
