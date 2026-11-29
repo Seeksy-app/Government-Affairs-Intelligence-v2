@@ -290,7 +290,7 @@ export default function ClientSignupPage() {
               data-testid="text-linkedin-prefill-notice"
             >
               We don't have an account for <strong>{linkedinPrefill.email}</strong> yet — finish this
-              short application and you'll sign in with LinkedIn once you're approved.
+              short form to create your firm's account. After that you can sign in with LinkedIn.
             </p>
           )}
         </CardHeader>
