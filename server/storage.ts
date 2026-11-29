@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { eq, desc, and, gte, lte, or, ilike, isNull, count } from "drizzle-orm";
+import { eq, desc, and, gte, lte, or, ilike, isNull, count, sql } from "drizzle-orm";
 import {
   clients,
   clientUsers,
@@ -668,39 +668,48 @@ export class DatabaseStorage implements IStorage {
   // 100k+ rows (~190 MB); selecting them all ran the 512 MB instance out of
   // memory on a super-admin login (Nov 29 2026).
   async getAdminStats() {
-    const [[c], [a], [u], [ct], [n]] = await Promise.all([
-      db.select({ n: count() }).from(clients),
-      db.select({ n: count() }).from(clients).where(eq(clients.isActive, true)),
-      db.select({ n: count() }).from(clientUsers),
-      db.select({ n: count() }).from(contacts),
-      db.select({ n: count() }).from(newsArticles),
-    ]);
-    return {
-      totalClients: c.n,
-      activeClients: a.n,
-      totalUsers: u.n,
-      totalContacts: ct.n,
-      totalNews: n.n,
+    // One statement, so each total and its subset come from the same snapshot.
+    const { rows } = await db.execute(sql`
+      select
+        (select count(*) from ${clients})::int as "totalClients",
+        (select count(*) from ${clients} where ${clients.isActive})::int as "activeClients",
+        (select count(*) from ${clientUsers})::int as "totalUsers",
+        (select count(*) from ${contacts})::int as "totalContacts",
+        (select count(*) from ${newsArticles})::int as "totalNews"
+    `);
+    return rows[0] as {
+      totalClients: number;
+      activeClients: number;
+      totalUsers: number;
+      totalContacts: number;
+      totalNews: number;
     };
   }
 
   async getClientStats(clientId: string) {
-    const [[ct], [hp], [n], [un], [m], [b]] = await Promise.all([
-      db.select({ n: count() }).from(contacts).where(eq(contacts.clientId, clientId)),
-      db.select({ n: count() }).from(contacts).where(and(eq(contacts.clientId, clientId), gte(contacts.priority, 4))),
-      db.select({ n: count() }).from(newsArticles).where(eq(newsArticles.clientId, clientId)),
+    const [[c], [n], [m], [b]] = await Promise.all([
       db
-        .select({ n: count() })
+        .select({
+          total: count(),
+          high: sql<number>`(count(*) filter (where ${contacts.priority} >= 4))::int`,
+        })
+        .from(contacts)
+        .where(eq(contacts.clientId, clientId)),
+      db
+        .select({
+          total: count(),
+          unread: sql<number>`(count(*) filter (where ${newsArticles.isRead} is not true))::int`,
+        })
         .from(newsArticles)
-        .where(and(eq(newsArticles.clientId, clientId), or(eq(newsArticles.isRead, false), isNull(newsArticles.isRead)))),
+        .where(eq(newsArticles.clientId, clientId)),
       db.select({ n: count() }).from(matters).where(eq(matters.clientId, clientId)),
       db.select({ n: count() }).from(trackedBills).where(eq(trackedBills.clientId, clientId)),
     ]);
     return {
-      totalContacts: ct.n,
-      highPriorityContacts: hp.n,
-      totalNews: n.n,
-      unreadNews: un.n,
+      totalContacts: c.total,
+      highPriorityContacts: c.high,
+      totalNews: n.total,
+      unreadNews: n.unread,
       totalMatters: m.n,
       trackedBillsCount: b.n,
     };

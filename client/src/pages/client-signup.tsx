@@ -256,8 +256,8 @@ export default function ClientSignupPage() {
           </CardHeader>
           <CardContent className="space-y-4 text-center">
             <p className="text-sm text-muted-foreground">
-              Please click the link in your email to verify your account. After verification, 
-              our team will review your application and you'll receive an approval notification.
+              Click the link in your email to verify it. After you verify, you'll choose a
+              password and your account is ready.
             </p>
             <div className="pt-4">
               <Link href="/">
