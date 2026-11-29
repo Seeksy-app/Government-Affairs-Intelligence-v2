@@ -4,7 +4,6 @@ import { queryClient, apiRequest } from "@/lib/queryClient";
 import { formatUsPhone } from "@/lib/phone";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation, useSearch } from "wouter";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,9 +24,18 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Users, Plus, Search, MoreHorizontal, Edit, Trash2, Star, Mail, Phone, Building2, FolderOpen, X } from "lucide-react";
-import { getAvatarUrl } from "@/lib/avatar-utils";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,7 +46,218 @@ import {
 import type { Contact, InsertContact, ContactList } from "@shared/schema";
 import { OrgProfileSheet } from "@/components/org-profile-sheet";
 import { EmptyState } from "@/components/empty-state";
-import { PageHeader, PageShell } from "@/components/page-header";
+import { PageHeader, PageShell, SectionHeader, type HeaderStat } from "@/components/page-header";
+
+
+type SortKey = "priority" | "name" | "recent";
+
+const CHAMBERS = ["House", "Senate", "Administration", "Agency", "Lobbyist", "Other"];
+
+const BAND_TAB =
+  "rounded-md px-3 py-1 text-white/75 hover:text-white data-[state=active]:bg-white data-[state=active]:text-[#14253D] data-[state=active]:shadow-sm";
+
+// Contacts arrive as "D"/"R"/"I" from the form and as "Democrat"/"Republican"
+// from the Staff Directory's "Add to Client Contacts", so read both.
+function partyOf(party: string | null | undefined): { label: string; cls: string } | null {
+  const p = (party || "").trim().toLowerCase();
+  if (!p || p === "n/a") return null;
+  if (p === "d" || p.startsWith("dem"))
+    return { label: "Democrat", cls: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300" };
+  if (p === "r" || p.startsWith("rep"))
+    return { label: "Republican", cls: "border-red-200 bg-red-50 text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300" };
+  if (p === "i" || p.startsWith("ind")) return { label: "Independent", cls: "bg-muted text-foreground/80" };
+  return { label: party!.trim(), cls: "" };
+}
+
+function initialsOf(c: Pick<Contact, "firstName" | "lastName">) {
+  return `${c.firstName?.[0] ?? ""}${c.lastName?.[0] ?? ""}`.toUpperCase() || "?";
+}
+
+const fullName = (c: Pick<Contact, "firstName" | "lastName">) => `${c.firstName} ${c.lastName}`.trim();
+
+function ContactCard({
+  contact,
+  lists,
+  onEdit,
+  onOrg,
+  onDelete,
+  onMove,
+}: {
+  contact: Contact;
+  lists: ContactList[];
+  onEdit: () => void;
+  onOrg: () => void;
+  onDelete: () => void;
+  onMove: (listId: string | null) => void;
+}) {
+  const party = partyOf(contact.party);
+  const list = contact.listId ? lists.find((l) => l.id === contact.listId) : undefined;
+  const priority = typeof contact.priority === "number" ? contact.priority : 0;
+  const high = priority >= 4;
+  return (
+    <div
+      className={`flex h-full flex-col rounded-xl border bg-card p-4 shadow-sm transition hover:border-primary/40 hover:shadow-md ${
+        high ? "border-t-[3px] border-t-primary" : ""
+      }`}
+      data-testid={`contact-card-${contact.id}`}
+    >
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#14253D] text-sm font-bold text-white shadow-sm dark:bg-white/10"
+        >
+          {initialsOf(contact)}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h3 className="truncate text-[15px] font-semibold leading-tight text-foreground">{fullName(contact)}</h3>
+            {high && <Star className="h-3.5 w-3.5 shrink-0 fill-primary text-primary" aria-label="High priority" />}
+          </div>
+          <p className="mt-0.5 line-clamp-2 text-sm text-foreground/80">{contact.title || "No title yet"}</p>
+        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="-mr-1 -mt-1 h-8 w-8 shrink-0 text-muted-foreground"
+              aria-label={`Actions for ${fullName(contact)}`}
+              data-testid={`button-contact-menu-${contact.id}`}
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={onEdit}>
+              <Edit className="mr-2 h-4 w-4" />
+              Edit
+            </DropdownMenuItem>
+            {contact.organization && (
+              <DropdownMenuItem onClick={onOrg} data-testid={`menu-org-profile-${contact.id}`}>
+                <Building2 className="mr-2 h-4 w-4" />
+                Organization profile
+              </DropdownMenuItem>
+            )}
+            {lists.length > 0 && (
+              <>
+                <DropdownMenuSeparator />
+                {lists.map((l) => (
+                  <DropdownMenuItem
+                    key={l.id}
+                    disabled={contact.listId === l.id}
+                    onClick={() => onMove(l.id)}
+                    data-testid={`menu-add-to-list-${l.id}`}
+                  >
+                    <FolderOpen className="mr-2 h-4 w-4" />
+                    {contact.listId === l.id ? `In "${l.name}"` : `Add to "${l.name}"`}
+                  </DropdownMenuItem>
+                ))}
+                {contact.listId && (
+                  <DropdownMenuItem onClick={() => onMove(null)} data-testid={`menu-remove-from-list-${contact.id}`}>
+                    <X className="mr-2 h-4 w-4" />
+                    Remove from list
+                  </DropdownMenuItem>
+                )}
+              </>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className="text-destructive" onClick={onDelete} data-testid={`menu-delete-contact-${contact.id}`}>
+              <Trash2 className="mr-2 h-4 w-4" />
+              Delete…
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      {contact.organization && (
+        <button
+          type="button"
+          onClick={onOrg}
+          className="group mt-3 flex w-full min-w-0 items-center gap-1.5 text-left text-sm text-muted-foreground hover:text-primary"
+          title="View organization profile"
+          data-testid={`button-org-profile-${contact.id}`}
+        >
+          <Building2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span className="truncate underline-offset-2 group-hover:underline">{contact.organization}</span>
+          <span className="ml-auto shrink-0 text-xs font-semibold text-primary opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+            Profile
+          </span>
+        </button>
+      )}
+
+      {(contact.chamber || party || contact.state || list || priority > 0) && (
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {contact.chamber && <Badge variant="secondary">{contact.chamber}</Badge>}
+          {party && (
+            <Badge variant="outline" className={party.cls}>
+              {party.label}
+            </Badge>
+          )}
+          {contact.state && <Badge variant="outline">{contact.state}</Badge>}
+          {list && (
+            <Badge variant="outline" className="border-primary/30 text-primary">
+              <FolderOpen className="mr-1 h-3 w-3" aria-hidden />
+              {list.name}
+            </Badge>
+          )}
+          {priority > 0 && !high && (
+            <Badge variant="outline" className="tabular-nums text-muted-foreground">
+              Priority {priority}
+            </Badge>
+          )}
+        </div>
+      )}
+
+      {contact.notes && (
+        <p className="mt-3 line-clamp-2 border-l-2 border-primary/30 pl-2.5 text-sm text-muted-foreground" title={contact.notes}>
+          {contact.notes}
+        </p>
+      )}
+
+      {(contact.email || contact.phone) && (
+        <div className="mt-auto pt-3">
+          <div className="flex flex-col gap-1.5 border-t pt-3 text-xs text-muted-foreground">
+            {contact.email && (
+              <a href={`mailto:${contact.email}`} className="flex min-w-0 items-center gap-1.5 hover:text-primary">
+                <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className="truncate">{contact.email}</span>
+              </a>
+            )}
+            {contact.phone && (
+              <a href={`tel:${contact.phone.replace(/[^\d+]/g, "")}`} className="flex min-w-0 items-center gap-1.5 tabular-nums hover:text-primary">
+                <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                {contact.phone}
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ContactGridSkeleton() {
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Loading contacts">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div key={i} className="rounded-xl border bg-card p-4 shadow-sm">
+          <div className="flex items-start gap-3">
+            <Skeleton className="h-10 w-10 shrink-0 rounded-lg" />
+            <div className="flex-1 space-y-2">
+              <Skeleton className="h-4 w-2/3" />
+              <Skeleton className="h-3.5 w-1/2" />
+            </div>
+          </div>
+          <Skeleton className="mt-4 h-3.5 w-3/4" />
+          <div className="mt-3 flex gap-1.5">
+            <Skeleton className="h-5 w-14" />
+            <Skeleton className="h-5 w-16" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function Contacts() {
   const { toast } = useToast();
@@ -50,6 +269,8 @@ export default function Contacts() {
   const [newListName, setNewListName] = useState("");
   const [showNewListDialog, setShowNewListDialog] = useState(false);
   const [orgName, setOrgName] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<SortKey>("priority");
+  const [pendingDelete, setPendingDelete] = useState<Contact | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingContact, setEditingContact] = useState<Contact | null>(null);
   const [formData, setFormData] = useState<Partial<InsertContact>>({
@@ -106,7 +327,7 @@ export default function Contacts() {
     }
   }, []);
 
-  const { data: contacts, isLoading } = useQuery<Contact[]>({
+  const { data: contacts, error: contactsError, refetch: refetchContacts } = useQuery<Contact[]>({
     queryKey: ["/api/contacts"],
   });
 
@@ -168,7 +389,8 @@ export default function Contacts() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
-      toast({ title: "Contact deleted successfully" });
+      toast({ title: "Contact deleted" });
+      setPendingDelete(null);
     },
     onError: (error: Error) => {
       toast({ title: "Error deleting contact", description: error.message, variant: "destructive" });
@@ -221,19 +443,55 @@ export default function Contacts() {
     setIsDialogOpen(true);
   };
 
-  const filteredContacts = contacts?.filter((contact) => {
-    const matchesSearch = 
-      `${contact.firstName} ${contact.lastName}`.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      contact.organization?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      contact.title?.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesChamber = filterChamber === "all" || contact.chamber === filterChamber;
-    const matchesList =
-      filterList === "all" ||
-      (filterList === "unlisted" ? !contact.listId : contact.listId === filterList);
-    return matchesSearch && matchesChamber && matchesList;
-  });
+  const lists = contactLists ?? [];
+  // A list that was deleted elsewhere falls back to All.
+  const activeList =
+    filterList === "all" || filterList === "unlisted" || lists.some((l) => l.id === filterList) ? filterList : "all";
+  const q = searchQuery.trim().toLowerCase();
+  const filtered = !q && filterChamber === "all";
+  const inList = (contact: Contact) =>
+    activeList === "all" || (activeList === "unlisted" ? !contact.listId : contact.listId === activeList);
+  const filteredContacts = (contacts ?? [])
+    .filter((contact) => {
+      const matchesSearch =
+        !q ||
+        fullName(contact).toLowerCase().includes(q) ||
+        !!contact.organization?.toLowerCase().includes(q) ||
+        !!contact.title?.toLowerCase().includes(q) ||
+        !!contact.notes?.toLowerCase().includes(q);
+      const matchesChamber = filterChamber === "all" || contact.chamber === filterChamber;
+      return matchesSearch && matchesChamber && inList(contact);
+    })
+    .sort((a, b) => {
+      if (sortBy === "recent") return String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? ""));
+      if (sortBy === "priority") {
+        const d = (b.priority ?? 0) - (a.priority ?? 0);
+        if (d !== 0) return d;
+      }
+      return a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName);
+    });
+  const clearFilters = () => {
+    setSearchQuery("");
+    setFilterChamber("all");
+  };
 
-  const chambers = ["House", "Senate", "Administration", "Agency", "Lobbyist", "Other"];
+  const total = contacts?.length ?? 0;
+  const priorityCount = contacts?.filter((c) => (c.priority ?? 0) >= 4).length ?? 0;
+  const officeCount = new Set((contacts ?? []).map((c) => c.organization?.trim().toLowerCase()).filter(Boolean)).size;
+  const reachable = contacts?.filter((c) => c.email || c.phone).length ?? 0;
+  const headerStats =
+    contacts && total > 0
+      ? ([
+          { label: `${total.toLocaleString()} contact${total === 1 ? "" : "s"}`, tone: "primary", testId: "stat-contacts" },
+          priorityCount > 0 ? { label: `${priorityCount} high priority`, testId: "stat-priority" } : null,
+          officeCount > 0 ? { label: `${officeCount} organization${officeCount === 1 ? "" : "s"}`, testId: "stat-orgs" } : null,
+          lists.length > 0 ? { label: `${lists.length} list${lists.length === 1 ? "" : "s"}`, testId: "stat-lists" } : null,
+          reachable > 0 && reachable < total ? { label: `${reachable} with email or phone`, testId: "stat-reachable" } : null,
+        ] as (HeaderStat | null)[]).filter((x): x is HeaderStat => x !== null)
+      : undefined;
+  const unlistedCount = contacts?.filter((c) => !c.listId).length ?? 0;
+  const listTitle =
+    activeList === "all" ? "Your contacts" : activeList === "unlisted" ? "Not in a list" : lists.find((l) => l.id === activeList)?.name ?? "Your contacts";
 
   return (
     <PageShell className="space-y-6">
@@ -243,7 +501,16 @@ export default function Contacts() {
         title={<span data-testid="text-contacts-title">Contacts</span>}
         description="Keep the people you reach on the Hill organized by list, chamber, and priority."
         className="mb-0"
+        stats={headerStats}
         actions={
+        <>
+        <Button
+          variant="outline"
+          onClick={() => setShowNewListDialog(true)}
+          data-testid="button-new-list-standalone"
+        >
+          <FolderOpen className="mr-2 h-4 w-4" /> New list
+        </Button>
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
             <Button onClick={() => resetForm()} data-testid="button-add-contact">
@@ -336,7 +603,7 @@ export default function Contacts() {
                       <SelectValue placeholder="Select..." />
                     </SelectTrigger>
                     <SelectContent>
-                      {chambers.map((c) => (
+                      {CHAMBERS.map((c) => (
                         <SelectItem key={c} value={c}>{c}</SelectItem>
                       ))}
                     </SelectContent>
@@ -455,8 +722,30 @@ export default function Contacts() {
             </form>
           </DialogContent>
         </Dialog>
+        </>
         }
-      />
+      >
+        {contacts && total > 0 && lists.length > 0 && (
+          <Tabs value={activeList} onValueChange={setFilterList}>
+            <TabsList className="h-auto max-w-full flex-wrap justify-start bg-white/10 p-1" aria-label="Contact lists">
+              <TabsTrigger value="all" className={BAND_TAB} data-testid="tab-list-all">
+                All <span className="ml-1.5 tabular-nums opacity-70">{total}</span>
+              </TabsTrigger>
+              {lists.map((l) => (
+                <TabsTrigger key={l.id} value={l.id} className={BAND_TAB} data-testid={`tab-list-${l.id}`}>
+                  {l.name}
+                  <span className="ml-1.5 tabular-nums opacity-70">{contacts.filter((c) => c.listId === l.id).length}</span>
+                </TabsTrigger>
+              ))}
+              {unlistedCount > 0 && (
+                <TabsTrigger value="unlisted" className={BAND_TAB} data-testid="tab-list-unlisted">
+                  Not in a list <span className="ml-1.5 tabular-nums opacity-70">{unlistedCount}</span>
+                </TabsTrigger>
+              )}
+            </TabsList>
+          </Tabs>
+        )}
+      </PageHeader>
 
       <Dialog open={showNewListDialog} onOpenChange={(open) => { setShowNewListDialog(open); if (!open) setNewListName(""); }}>
         <DialogContent className="max-w-sm">
@@ -489,243 +778,148 @@ export default function Contacts() {
         </DialogContent>
       </Dialog>
 
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-            <div className="relative min-w-0 flex-1 sm:min-w-[220px]">
+      {contactsError && !contacts ? (
+        <div className="flex flex-col items-center rounded-xl border bg-card px-6 py-10 text-center shadow-sm" role="alert">
+          <p className="text-base font-semibold text-foreground">We couldn't load your contacts</p>
+          <p className="mt-1 max-w-md text-sm text-muted-foreground">This is usually a brief hiccup on our side. Try again in a moment.</p>
+          <Button variant="outline" className="mt-4" onClick={() => refetchContacts()}>
+            Try again
+          </Button>
+        </div>
+      ) : !contacts ? (
+        <ContactGridSkeleton />
+      ) : total === 0 ? (
+        <EmptyState
+          icon="path"
+          title="Add the people you already know"
+          description="Your Hill contacts power warm paths in Strategy: when someone you know once worked alongside a staffer you need to reach, we show you the path."
+          action={
+            <>
+              <Button onClick={() => { resetForm(); setIsDialogOpen(true); }} data-testid="button-add-contact-empty">
+                <Plus className="mr-2 h-4 w-4" />
+                Add a contact
+              </Button>
+              <Button variant="outline" onClick={() => setLocation("/staffers")}>
+                <Users className="mr-2 h-4 w-4" />
+                Find them in the Staff Directory
+              </Button>
+            </>
+          }
+        />
+      ) : (
+        <section className="space-y-4" aria-label="Contacts">
+          <div className="grid grid-cols-1 gap-3 rounded-xl border bg-card p-3 shadow-sm sm:grid-cols-[minmax(0,1fr)_180px_180px_auto]">
+            <div className="relative min-w-0">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                placeholder="Search contacts..."
+                placeholder="Search name, title, organization or notes…"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-9"
+                aria-label="Search contacts"
                 data-testid="input-search-contacts"
               />
             </div>
-            <Select value={filterList} onValueChange={setFilterList}>
-              <SelectTrigger className="w-full sm:w-[180px]" data-testid="filter-list">
-                <SelectValue placeholder="Filter by list" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Lists</SelectItem>
-                <SelectItem value="unlisted">Not in a list</SelectItem>
-                {contactLists?.map((l) => (
-                  <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
             <Select value={filterChamber} onValueChange={setFilterChamber}>
-              <SelectTrigger className="w-full sm:w-[180px]" data-testid="filter-chamber">
-                <SelectValue placeholder="Filter by chamber" />
+              <SelectTrigger data-testid="filter-chamber" aria-label="Chamber or type">
+                <SelectValue placeholder="Chamber" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Chambers</SelectItem>
-                {chambers.map((c) => (
+                <SelectItem value="all">All chambers</SelectItem>
+                {CHAMBERS.map((c) => (
                   <SelectItem key={c} value={c}>{c}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            <Button
-              variant="outline"
-              onClick={() => setShowNewListDialog(true)}
-              data-testid="button-new-list-standalone"
-            >
-              <Plus className="w-4 h-4 mr-2" /> New List
-            </Button>
+            <Select value={sortBy} onValueChange={(v) => setSortBy(v as SortKey)}>
+              <SelectTrigger data-testid="select-sort" aria-label="Sort contacts">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="priority">Priority first</SelectItem>
+                <SelectItem value="name">Name A–Z</SelectItem>
+                <SelectItem value="recent">Recently added</SelectItem>
+              </SelectContent>
+            </Select>
+            {!filtered && (
+              <Button variant="ghost" onClick={clearFilters} data-testid="button-clear-filters">
+                Clear
+              </Button>
+            )}
           </div>
-        </CardContent>
-      </Card>
 
-      <div>
-          {isLoading ? (
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {[1, 2, 3, 4, 5, 6].map((i) => (
-                <Card key={i}>
-                  <CardContent className="p-4">
-                    <div className="flex items-center gap-3">
-                      <Skeleton className="h-10 w-10 shrink-0 rounded-full" />
-                      <div className="flex-1 space-y-2">
-                        <Skeleton className="h-4 w-32" />
-                        <Skeleton className="h-3 w-24" />
-                      </div>
-                    </div>
-                    <div className="mt-4 space-y-2">
-                      <Skeleton className="h-3 w-3/4" />
-                      <Skeleton className="h-3 w-1/2" />
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          ) : filteredContacts && filteredContacts.length > 0 ? (
-            <>
-            <p className="text-sm text-muted-foreground mb-3" data-testid="text-contacts-count">
-              {filteredContacts.length === (contacts?.length || 0)
-                ? `${filteredContacts.length} contact${filteredContacts.length !== 1 ? "s" : ""} found`
-                : `${filteredContacts.length} of ${contacts?.length || 0} contacts found`}
-            </p>
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {filteredContacts.map((contact) => (
-                <Card key={contact.id} className="hover-elevate" data-testid={`contact-card-${contact.id}`}>
-                  <CardContent className="p-4">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <Avatar className="h-10 w-10 shrink-0">
-                          <AvatarImage src={getAvatarUrl(`${contact.firstName} ${contact.lastName}`, contact.imageUrl)} alt={`${contact.firstName} ${contact.lastName}`} />
-                          <AvatarFallback className="bg-primary/10 text-primary text-sm font-semibold">
-                            {contact.firstName[0]}{contact.lastName[0]}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div className="min-w-0">
-                          <div className="flex min-w-0 items-center gap-1.5">
-                            <p className="text-sm font-semibold truncate">
-                              {contact.firstName} {contact.lastName}
-                            </p>
-                            {typeof contact.priority === "number" && contact.priority >= 4 && (
-                              <Star className="h-3 w-3 text-primary fill-primary shrink-0" aria-label="High priority" />
-                            )}
-                          </div>
-                          <p className="text-sm text-muted-foreground truncate">
-                            {contact.title || "No title"}
-                          </p>
-                        </div>
-                      </div>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 text-muted-foreground" data-testid={`button-contact-menu-${contact.id}`}>
-                            <MoreHorizontal className="h-4 w-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onClick={() => handleEdit(contact)}>
-                            <Edit className="w-4 h-4 mr-2" />
-                            Edit
-                          </DropdownMenuItem>
-                          {contact.organization && (
-                            <DropdownMenuItem onClick={() => setOrgName(contact.organization)} data-testid={`menu-org-profile-${contact.id}`}>
-                              <Building2 className="w-4 h-4 mr-2" />
-                              Organization profile
-                            </DropdownMenuItem>
-                          )}
-                          {(contactLists?.length ?? 0) > 0 && (
-                            <>
-                              <DropdownMenuSeparator />
-                              {contactLists!.map((l) => (
-                                <DropdownMenuItem
-                                  key={l.id}
-                                  disabled={contact.listId === l.id}
-                                  onClick={() => updateMutation.mutate({ id: contact.id, data: { listId: l.id } })}
-                                  data-testid={`menu-add-to-list-${l.id}`}
-                                >
-                                  <FolderOpen className="w-4 h-4 mr-2" />
-                                  {contact.listId === l.id ? `In "${l.name}"` : `Add to "${l.name}"`}
-                                </DropdownMenuItem>
-                              ))}
-                              {contact.listId && (
-                                <DropdownMenuItem
-                                  onClick={() => updateMutation.mutate({ id: contact.id, data: { listId: null } })}
-                                  data-testid={`menu-remove-from-list-${contact.id}`}
-                                >
-                                  <X className="w-4 h-4 mr-2" />
-                                  Remove from list
-                                </DropdownMenuItem>
-                              )}
-                            </>
-                          )}
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            className="text-destructive"
-                            onClick={() => deleteMutation.mutate(contact.id)}
-                          >
-                            <Trash2 className="w-4 h-4 mr-2" />
-                            Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                    <div className="mt-3 space-y-1.5">
-                      {contact.organization && (
-                        <button
-                          type="button"
-                          onClick={() => setOrgName(contact.organization)}
-                          className="group flex w-full min-w-0 items-center gap-2 text-left text-sm text-muted-foreground hover:text-primary"
-                          title="View organization profile"
-                          data-testid={`button-org-profile-${contact.id}`}
-                        >
-                          <Building2 className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate underline-offset-2 group-hover:underline">{contact.organization}</span>
-                          <span className="ml-auto shrink-0 text-xs font-semibold text-primary opacity-0 transition-opacity group-hover:opacity-100">Profile</span>
-                        </button>
-                      )}
-                      {contact.email && (
-                        <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-                          <Mail className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate">{contact.email}</span>
-                        </div>
-                      )}
-                      {contact.phone && (
-                        <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-                          <Phone className="h-3.5 w-3.5 shrink-0" />
-                          <span className="tabular-nums">{contact.phone}</span>
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex gap-2 mt-3 flex-wrap">
-                      {contact.chamber && (
-                        <Badge variant="secondary" className="text-xs">{contact.chamber}</Badge>
-                      )}
-                      {contact.party && (
-                        <Badge 
-                          variant="outline" 
-                          className={`text-xs ${
-                            contact.party === "D" ? "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300" :
-                            contact.party === "R" ? "border-red-200 bg-red-50 text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300" : ""
-                          }`}
-                        >
-                          {contact.party}
-                        </Badge>
-                      )}
-                      {contact.state && (
-                        <Badge variant="outline" className="text-xs">{contact.state}</Badge>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-            </>
-          ) : !(searchQuery || filterChamber !== "all") ? (
-            <EmptyState
-              icon="path"
-              title="Add the people you already know"
-              description="Your Hill contacts power warm paths in Strategy: when someone you know once worked alongside a staffer you need to reach, we show you the path."
-              action={
-                <Button onClick={() => { resetForm(); setIsDialogOpen(true); }}>
-                  <Plus className="w-4 h-4 mr-2" />
-                  Add Contact
+          {filteredContacts.length === 0 ? (
+            <div className="rounded-xl border bg-card px-6 py-10 text-center shadow-sm" data-testid="contacts-no-match">
+              <p className="text-base font-semibold text-foreground">
+                {filtered ? "Nobody in this list yet" : "No contacts match"}
+              </p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {filtered
+                  ? "Use a contact's ⋯ menu to add them here, or set the list when you add someone."
+                  : "Try a shorter name, or widen the chamber."}
+              </p>
+              {!filtered && (
+                <Button variant="outline" className="mt-4" onClick={clearFilters}>
+                  Clear filters
                 </Button>
-              }
-            />
+              )}
+            </div>
           ) : (
-            <Card>
-              <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-                  <Users className="h-5 w-5 text-muted-foreground" />
-                </div>
-                <p className="mt-4 text-sm font-semibold">No contacts found</p>
-                <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-                  {searchQuery || filterChamber !== "all" ? "Try adjusting your filters" : "Add your first contact to get started"}
-                </p>
-                {!(searchQuery || filterChamber !== "all") && (
-                  <Button className="mt-4" onClick={() => { resetForm(); setIsDialogOpen(true); }}>
-                    <Plus className="w-4 h-4 mr-2" />
-                    Add Contact
-                  </Button>
-                )}
+            <>
+              <SectionHeader
+                className="mb-0"
+                title={listTitle}
+                count={filteredContacts.length}
+                description={
+                  sortBy === "priority"
+                    ? "Highest priority first. Starred contacts are priority 4 or 5."
+                    : sortBy === "recent"
+                      ? "Newest first."
+                      : "By last name."
+                }
+              />
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {filteredContacts.map((contact) => (
+                  <ContactCard
+                    key={contact.id}
+                    contact={contact}
+                    lists={lists}
+                    onEdit={() => handleEdit(contact)}
+                    onOrg={() => setOrgName(contact.organization)}
+                    onDelete={() => setPendingDelete(contact)}
+                    onMove={(listId) => updateMutation.mutate({ id: contact.id, data: { listId } })}
+                  />
+                ))}
               </div>
-            </Card>
+            </>
           )}
-      </div>
+        </section>
+      )}
+
+      <AlertDialog open={!!pendingDelete} onOpenChange={(open) => { if (!open) setPendingDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {pendingDelete ? fullName(pendingDelete) : "this contact"}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes them and your notes on them for everyone at your firm. It can't be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteMutation.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteMutation.isPending}
+              onClick={(e) => {
+                e.preventDefault();
+                if (pendingDelete) deleteMutation.mutate(pendingDelete.id);
+              }}
+              data-testid="button-confirm-delete-contact"
+            >
+              {deleteMutation.isPending ? "Deleting…" : "Delete contact"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <OrgProfileSheet name={orgName} open={!!orgName} onOpenChange={(o) => !o && setOrgName(null)} />
     </PageShell>
   );
