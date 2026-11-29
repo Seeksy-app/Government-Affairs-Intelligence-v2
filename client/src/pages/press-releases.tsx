@@ -17,6 +17,11 @@ interface ReleasesResponse {
   hasMine: boolean;
   agencies: Array<{ slug: string; name: string; collected: boolean }>;
   releases: GovernmentPressRelease[];
+  /** The agency this response is filtered to, if any. */
+  agency?: string | null;
+  /** Stored totals per agency for the same search (not just this page). */
+  counts?: Record<string, number>;
+  total?: number;
 }
 
 const AGENCY_SHORT: Record<string, string> = {
@@ -77,7 +82,7 @@ function ReleaseRow({ r, isNew }: { r: GovernmentPressRelease; isNew: boolean })
       <AgencyTile slug={r.departmentSlug} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-primary sm:hidden">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-primary sm:sr-only">
             {agencyLabel(r.departmentSlug)}
           </span>
           {isNew && <NewPill />}
@@ -104,10 +109,17 @@ export default function PressReleasesPage() {
   }, [search]);
   useEffect(() => setVisible(PAGE), [q, agency]);
 
-  const { data, isLoading, isFetching, isError, refetch } = useQuery<ReleasesResponse>({
-    queryKey: [q ? `/api/government-press/releases?q=${encodeURIComponent(q)}` : "/api/government-press/releases"],
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  if (agency !== "all") params.set("agency", agency);
+  const qs = params.toString();
+  const { data, isLoading, isFetching, isError, isPlaceholderData, refetch } = useQuery<ReleasesResponse>({
+    queryKey: [qs ? `/api/government-press/releases?${qs}` : "/api/government-press/releases"],
     placeholderData: (prev) => prev,
   });
+  // Keep the old list on screen while a new search or agency loads, but
+  // never call it "no results" until the new answer is in.
+  const pending = isPlaceholderData && isFetching;
 
   const releases = data?.releases ?? [];
   // What the Press badge counted (from the server, so the two always agree).
@@ -116,10 +128,12 @@ export default function PressReleasesPage() {
   const notCollected = agencies.filter((a) => !a.collected);
 
   const counts = useMemo(() => {
+    if (data?.counts) return data.counts;
     const c: Record<string, number> = {};
     for (const r of releases) c[r.departmentSlug] = (c[r.departmentSlug] ?? 0) + 1;
     return c;
-  }, [releases]);
+  }, [data?.counts, releases]);
+  const total = data?.total ?? releases.length;
   // Agencies to offer as tabs: the firm's own, then any others in the results.
   const tabSlugs = useMemo(() => {
     const own = agencies.map((a) => a.slug);
@@ -127,8 +141,13 @@ export default function PressReleasesPage() {
     return [...own, ...extra];
   }, [agencies, counts]);
   // Fall back to All if the chosen agency has nothing (e.g. after a search).
-  const activeAgency = agency !== "all" && (counts[agency] ?? 0) > 0 ? agency : "all";
+  const activeAgency = agency !== "all" && (!data?.counts || (counts[agency] ?? 0) > 0) ? agency : "all";
+  useEffect(() => {
+    if (data?.counts && agency !== "all" && (data.counts[agency] ?? 0) === 0) setAgency("all");
+  }, [data?.counts, agency]);
+  // The server filters by agency; filter here too while the old page shows.
   const shown = activeAgency === "all" ? releases : releases.filter((r) => r.departmentSlug === activeAgency);
+  const shownTotal = activeAgency === "all" ? total : counts[activeAgency] ?? shown.length;
   const groups = useMemo(() => groupByDay(shown.slice(0, visible)), [shown, visible]);
 
   const lastWeek = releases.filter((r) => r.publishedAt && Date.now() - new Date(r.publishedAt).getTime() < 7 * DAY_MS).length;
@@ -136,9 +155,9 @@ export default function PressReleasesPage() {
 
   // Headline numbers once loaded, and only for the unsearched list.
   const stats: HeaderStat[] | undefined =
-    data && !q && releases.length > 0
+    data && !q && activeAgency === "all" && releases.length > 0
       ? ([
-          { label: `${releases.length.toLocaleString()} releases`, tone: "primary", testId: "stat-releases" },
+          { label: `${total.toLocaleString()} releases`, tone: "primary", testId: "stat-releases" },
           lastWeek > 0 ? { label: `${lastWeek} in the last 7 days`, testId: "stat-week" } : null,
           agencies.length > 0 ? { label: `${agencies.length} ${agencies.length === 1 ? "agency" : "agencies"} followed`, testId: "stat-agencies" } : null,
           latest ? { label: `Latest ${format(latest, "MMM d")}`, testId: "stat-latest" } : null,
@@ -165,7 +184,7 @@ export default function PressReleasesPage() {
               <TabsList className="h-auto bg-white/10 p-1" aria-label="Filter by agency">
                 <TabsTrigger value="all" className={tabCls} data-testid="tab-agency-all">
                   All
-                  <span className="ml-1.5 tabular-nums opacity-70">{releases.length}</span>
+                  <span className="ml-1.5 tabular-nums opacity-70">{total.toLocaleString()}</span>
                 </TabsTrigger>
                 {tabSlugs.map((slug) => (
                   <TabsTrigger
@@ -176,7 +195,7 @@ export default function PressReleasesPage() {
                     data-testid={`tab-agency-${slug}`}
                   >
                     {agencyLabel(slug)}
-                    <span className="ml-1.5 tabular-nums opacity-70">{counts[slug] ?? 0}</span>
+                    <span className="ml-1.5 tabular-nums opacity-70">{(counts[slug] ?? 0).toLocaleString()}</span>
                   </TabsTrigger>
                 ))}
               </TabsList>
@@ -202,8 +221,14 @@ export default function PressReleasesPage() {
       <section>
         <SectionHeader
           title={activeAgency === "all" ? "All releases" : `${agencyLabel(activeAgency)} releases`}
-          count={data ? shown.length : null}
-          description={q && !isFetching ? `Matching “${q}”` : undefined}
+          count={data && !pending ? shownTotal : null}
+          description={
+            q && !pending
+              ? `Matching “${q}”`
+              : shownTotal > shown.length && !pending
+                ? `Newest ${shown.length.toLocaleString()} shown.`
+                : undefined
+          }
           actions={
             <div className="relative w-full sm:w-80">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -228,7 +253,7 @@ export default function PressReleasesPage() {
           }
         />
 
-        {isLoading ? (
+        {isLoading || (pending && shown.length === 0) ? (
           <div className="space-y-2.5">
             <Skeleton className="h-4 w-40" />
             {[...Array(6)].map((_, i) => (
