@@ -161,7 +161,7 @@ export default function News() {
   const [newFeedName, setNewFeedName] = useState("");
   const [newFeedCategory, setNewFeedCategory] = useState("politics");
 
-  const { data: articles, isLoading } = useQuery<NewsArticle[]>({
+  const { data: articles, isLoading, isError: newsFailed, refetch: refetchNews, isFetching: newsFetching } = useQuery<NewsArticle[]>({
     queryKey: ["/api/news"],
   });
   // What the News badge counted (from the server, so the two always agree).
@@ -1056,6 +1056,16 @@ export default function News() {
                   </div>
                 </div>
               ))}
+            </div>
+          ) : newsFailed && !articles ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border bg-card py-12 text-center shadow-sm" data-testid="news-load-error">
+              <AlertCircle className="h-6 w-6 text-destructive" />
+              <p className="mt-3 text-sm font-semibold">Couldn't load the news just now</p>
+              <p className="mt-1 text-sm text-muted-foreground">Your stories are safe. This is usually a brief hiccup on our side.</p>
+              <Button size="sm" variant="outline" className="mt-4" onClick={() => refetchNews()} disabled={newsFetching}>
+                <RefreshCw className={`w-4 h-4 mr-2 ${newsFetching ? "animate-spin" : ""}`} />
+                Try again
+              </Button>
             </div>
           ) : articles && articles.length === 0 ? (
             <EmptyState

@@ -41,6 +41,15 @@ export const getQueryFn: <T>(options: {
     return await res.json();
   };
 
+// Reads only: retry once after a server hiccup (5xx) or a dropped connection,
+// so one transient failure doesn't leave a page empty until reload. Never
+// retry 4xx (auth, not found, limits); mutations never retry.
+export function retryTransient(failureCount: number, error: unknown) {
+  if (failureCount >= 1) return false;
+  const msg = error instanceof Error ? error.message : String(error);
+  return /^5\d\d:/.test(msg) || /failed to fetch|networkerror|load failed/i.test(msg);
+}
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -48,7 +57,8 @@ export const queryClient = new QueryClient({
       refetchInterval: false,
       refetchOnWindowFocus: false,
       staleTime: Infinity,
-      retry: false,
+      retry: retryTransient,
+      retryDelay: 800,
     },
     mutations: {
       retry: false,
