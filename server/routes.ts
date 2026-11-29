@@ -10980,6 +10980,9 @@ Format your response with clear headers and bullet points. Be specific and data-
       // follows, unless the firm follows none). counts = stored totals per
       // agency for the same search, so the page's agency tabs are accurate
       // even when one agency's releases fall outside the newest-N window.
+      // Optional ?limit= so "Show more" can reach older releases (max 500).
+      const limitParam = Number.parseInt(String(req.query.limit ?? ""), 10);
+      const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(limitParam, 500) : q ? 150 : 75;
       const agencyParam = typeof req.query.agency === "string" ? req.query.agency.trim().toLowerCase().slice(0, 40) : "";
       const agency = agencyParam && (scope === "all" || mySlugs.includes(agencyParam)) ? agencyParam : "";
       const { sql } = await import("drizzle-orm");
@@ -11006,9 +11009,9 @@ Format your response with clear headers and bullet points. Be specific and data-
         .from(governmentPressReleases)
         .where(and(...conditions, ...(agency ? [eq(governmentPressReleases.departmentSlug, agency)] : [])))
         .orderBy(desc(governmentPressReleases.publishedAt))
-        .limit(q ? 150 : 75);
+        .limit(limit);
 
-      res.json({ scope, hasMine, agencies, releases, agency: agency || null, counts, total, lastWeek });
+      res.json({ scope, hasMine, agencies, releases, agency: agency || null, counts, total, lastWeek, limit });
     } catch (err: any) {
       console.error("GET /api/government-press/releases error:", err);
       res.status(500).json({ message: err.message ?? "Failed to fetch press releases" });

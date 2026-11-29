@@ -32,6 +32,23 @@ const AGENCY_SHORT: Record<string, string> = {
   dod: "DoD",
 };
 
+// Agency feeds often carry HTML entities ("Medicare &amp; Medicaid",
+// "&nbsp;"). Decode them as plain text (never as HTML).
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", hellip: "…" };
+function cleanText(text: string | null | undefined) {
+  if (!text) return "";
+  return text
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, code: string) => {
+      if (code[0] === "#") {
+        const n = code[1].toLowerCase() === "x" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+        return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m;
+      }
+      return ENTITIES[code.toLowerCase()] ?? m;
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function agencyLabel(slug: string) {
   return AGENCY_SHORT[slug] ?? slug.toUpperCase();
 }
@@ -90,9 +107,9 @@ function ReleaseRow({ r, isNew }: { r: GovernmentPressRelease; isNew: boolean })
           {isNew && <NewPill />}
         </div>
         <p className="line-clamp-2 font-semibold leading-snug text-foreground transition-colors group-hover:text-primary">
-          {r.title}
+          {cleanText(r.title)}
         </p>
-        {r.summary && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{r.summary}</p>}
+        {r.summary && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{cleanText(r.summary)}</p>}
       </div>
       <ExternalLink className="mt-0.5 hidden h-4 w-4 shrink-0 text-muted-foreground/50 transition-colors group-hover:text-primary sm:block" />
     </a>
@@ -114,6 +131,9 @@ export default function PressReleasesPage() {
   const params = new URLSearchParams();
   if (q) params.set("q", q);
   if (agency !== "all") params.set("agency", agency);
+  // Ask the server for more rows once "Show more" runs past what's loaded.
+  const wantRows = Math.min(500, Math.ceil(visible / 100) * 100);
+  if (wantRows > (q ? 150 : 75)) params.set("limit", String(wantRows));
   const qs = params.toString();
   const { data, isLoading, isFetching, isError, isPlaceholderData, refetch } = useQuery<ReleasesResponse>({
     queryKey: [qs ? `/api/government-press/releases?${qs}` : "/api/government-press/releases"],
@@ -230,8 +250,8 @@ export default function PressReleasesPage() {
           description={
             q && !pending
               ? `Matching “${q}”`
-              : shownTotal > onScreen && !pending
-                ? `Newest ${onScreen.toLocaleString()} shown.`
+              : shownTotal > onScreen && onScreen >= 500 && !pending
+                ? `Newest ${onScreen.toLocaleString()} shown. Search or pick an agency to find older ones.`
                 : undefined
           }
           actions={
@@ -314,11 +334,25 @@ export default function PressReleasesPage() {
                 </div>
               </div>
             ))}
-            {shown.length > visible && (
+            {shownTotal > onScreen && onScreen < 500 && (
               <div className="flex justify-center">
-                <Button variant="outline" className="bg-card shadow-sm" onClick={() => setVisible((v) => v + PAGE)}>
-                  Show {Math.min(PAGE, shown.length - visible)} more
-                  <span className="ml-1.5 text-muted-foreground">· {(shown.length - visible).toLocaleString()} left</span>
+                <Button
+                  variant="outline"
+                  className="bg-card shadow-sm"
+                  onClick={() => setVisible((v) => v + PAGE)}
+                  disabled={pending}
+                  data-testid="button-show-more"
+                >
+                  {pending ? (
+                    <>
+                      <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> Loading…
+                    </>
+                  ) : (
+                    <>
+                      Show {Math.min(PAGE, shownTotal - onScreen)} more
+                      <span className="ml-1.5 text-muted-foreground">· {(shownTotal - onScreen).toLocaleString()} left</span>
+                    </>
+                  )}
                 </Button>
               </div>
             )}
