@@ -7618,9 +7618,11 @@ ${context ? `Context from recent research:\n${context}` : ""}`;
       const superAdmin = await storage.getSuperAdminByUserId(userId);
       if (!superAdmin) return res.status(403).json({ message: "Super admin access required" });
 
-      const { runFullSync, isSyncRunning } = await import("./services/legistorm-service");
-      if (await isSyncRunning()) return res.status(409).json({ message: "A LegiStorm sync is already running" });
-      const result = await runFullSync();
+      const { runFullSync, claimSyncSlot } = await import("./services/legistorm-service");
+      const release = await claimSyncSlot();
+      if (!release) return res.status(409).json({ message: "A LegiStorm sync is already running" });
+      // runFullSync registers the sync as active before returning.
+      const result = await runFullSync().finally(release);
       res.json({ message: "Full sync started", logId: result.logId });
     } catch (error: any) {
       console.error("Error starting full sync:", error);
@@ -7635,9 +7637,11 @@ ${context ? `Context from recent research:\n${context}` : ""}`;
       const superAdmin = await storage.getSuperAdminByUserId(userId);
       if (!superAdmin) return res.status(403).json({ message: "Super admin access required" });
 
-      const { runIncrementalSync, isSyncRunning } = await import("./services/legistorm-service");
-      if (await isSyncRunning()) return res.status(409).json({ message: "A LegiStorm sync is already running" });
-      const result = await runIncrementalSync();
+      const { runIncrementalSync, claimSyncSlot } = await import("./services/legistorm-service");
+      const release = await claimSyncSlot();
+      if (!release) return res.status(409).json({ message: "A LegiStorm sync is already running" });
+      // runIncrementalSync registers the sync as active before returning.
+      const result = await runIncrementalSync().finally(release);
       res.json({ message: "Incremental sync started", logId: result.logId });
     } catch (error: any) {
       console.error("Error starting incremental sync:", error);

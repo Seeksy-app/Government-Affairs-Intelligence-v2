@@ -214,7 +214,7 @@ function parseStaffResponse(item: LegiStormStaffResponse) {
 export async function syncStaffers(options: {
   updatedFrom: string;
   updatedTo: string;
-  onProgress?: (processed: number, page: number) => void;
+  onProgress?: (processed: number, page: number) => void | Promise<void>;
   startPage?: number;
 }): Promise<{ created: number; updated: number; processed: number }> {
   const { updatedFrom, updatedTo, onProgress, startPage } = options;
@@ -303,7 +303,7 @@ export async function syncStaffers(options: {
       }
     }
 
-    onProgress?.(processed, page);
+    await onProgress?.(processed, page);
 
     if (data.length < limit) {
       hasMore = false;
@@ -485,10 +485,39 @@ export async function runIncrementalSync(): Promise<{ logId: string; done: Promi
   return { logId: log.id, done };
 }
 
-// True when a sync is in progress, in this process or (per the sync log)
-// anywhere else. Clears stale "running" rows first.
+// Callers that start syncs (the scheduler, the admin routes) hold a claim
+// from before they check until their sync is registered or, for the
+// scheduler, until its whole run (incl. the retired pass) is done. The
+// claim is taken synchronously, so two callers in this process can't both
+// pass the check. (Render runs one instance; a deploy overlap is brief.)
+let syncClaims = 0;
+
+// Claims the one sync slot. Returns a release function, or null when a
+// sync is already running or claimed.
+export async function claimSyncSlot(): Promise<(() => void) | null> {
+  if (syncClaims > 0 || activeSyncIds.size > 0) return null;
+  syncClaims++;
+  let released = false;
+  const release = () => {
+    if (!released) { released = true; syncClaims--; }
+  };
+  try {
+    await cleanupStaleSyncs();
+    const running = await db.select({ id: legistormSyncLog.id }).from(legistormSyncLog)
+      .where(eq(legistormSyncLog.status, "running"))
+      .limit(1);
+    if (running.length > 0) { release(); return null; }
+    return release;
+  } catch (err) {
+    release();
+    throw err;
+  }
+}
+
+// True when a sync is in progress or claimed, in this process or (per the
+// sync log) anywhere else. Clears stale "running" rows first.
 export async function isSyncRunning(): Promise<boolean> {
-  if (activeSyncIds.size > 0) return true;
+  if (syncClaims > 0 || activeSyncIds.size > 0) return true;
   await cleanupStaleSyncs();
   const running = await db.select({ id: legistormSyncLog.id }).from(legistormSyncLog)
     .where(eq(legistormSyncLog.status, "running"))

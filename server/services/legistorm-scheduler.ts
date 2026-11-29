@@ -24,7 +24,7 @@
 import { db } from "../db";
 import { legistormSyncLog } from "@shared/schema";
 import { desc, eq, gte } from "drizzle-orm";
-import { isSyncRunning, runIncrementalSync, syncRetiredStaffers } from "./legistorm-service";
+import { claimSyncSlot, runIncrementalSync, syncRetiredStaffers } from "./legistorm-service";
 
 const TAG = "[legistorm]";
 const HOUR = 60 * 60 * 1000;
@@ -100,10 +100,21 @@ async function dueReason(now: Date): Promise<string | null> {
 }
 
 async function runScheduledSync(reason: string): Promise<void> {
-  if (await isSyncRunning()) {
+  // Held for the whole run, retired pass included, so a manual sync from
+  // the admin menu can't start in between.
+  const release = await claimSyncSlot();
+  if (!release) {
     console.log(`${TAG} scheduled sync skipped: another sync is running`);
     return;
   }
+  try {
+    await runClaimed(reason);
+  } finally {
+    release();
+  }
+}
+
+async function runClaimed(reason: string): Promise<void> {
 
   const startedAt = Date.now();
   console.log(`${TAG} scheduled incremental sync starting (${reason})`);
@@ -151,8 +162,9 @@ export function startLegistormScheduler(): void {
   }
   started = true;
   // Hourly checks land exactly once in each clock hour, so the 3 a.m. ET
-  // window is always seen, whenever the server booted.
+  // window is always seen. The early check covers a deploy late in the
+  // window (after the boot-time resume has cleared interrupted syncs).
   setInterval(check, HOUR);
-  setTimeout(check, 10 * 60 * 1000); // a deploy during the window still counts
+  setTimeout(check, 30 * 1000);
   console.log(`${TAG} scheduled sync on: weekly (Sunday ${RUN_HOUR_ET} a.m. ET), nightly catch-up when more than 8 days behind`);
 }
