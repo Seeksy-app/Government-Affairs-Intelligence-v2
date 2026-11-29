@@ -1,8 +1,7 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,7 +11,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import {
   Select,
@@ -23,7 +21,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Tooltip,
   TooltipContent,
@@ -32,7 +30,7 @@ import {
 import { 
   Newspaper, Plus, Search, ExternalLink, Flag, Check, Clock, 
   RefreshCw, Bookmark, TrendingUp, Rss, Settings,
-  AlertCircle, Filter, Star, Users, Trash2, Building2, X
+  AlertCircle, Star, Users, Trash2, Building2, X
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -44,14 +42,101 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator
 } from "@/components/ui/dropdown-menu";
-import { MoreHorizontal, Mail, Share2, Target, Eye, EyeOff } from "lucide-react";
+import { MoreHorizontal, Mail, Share2, Target } from "lucide-react";
 import { format, formatDistanceToNow } from "date-fns";
-import { PageHeader, PageShell } from "@/components/page-header";
+import { PageHeader, PageShell, SectionHeader, type HeaderStat } from "@/components/page-header";
+import { EmptyState } from "@/components/empty-state";
 import { NewPill, NewSinceStrip } from "@/components/new-since";
 import { useNewItems } from "@/lib/feeds-seen";
 
 interface AssignmentWithClient extends RssFeedClientAssignment {
   clientName: string;
+}
+
+const TAB_TITLES: Record<string, string> = {
+  all: "All stories",
+  "high-relevance": "Most relevant",
+  unread: "Unread",
+  bookmarked: "Saved",
+  assigned: "Sent to portals",
+  flagged: "Flagged",
+};
+
+// Federal Register items carry the date they publish, often tomorrow, which
+// read as "in about 7 hours". Say when they publish instead.
+function storyWhen(publishedAt: string | Date) {
+  const d = new Date(publishedAt);
+  if (isNaN(d.getTime())) return "";
+  if (d.getTime() > Date.now()) return `Publishes ${format(d, "MMM d")}`;
+  return formatDistanceToNow(d, { addSuffix: true });
+}
+
+function sourceInitials(source: string | null | undefined) {
+  const words = (source ?? "").replace(/[^A-Za-z0-9 ]/g, " ").split(/\s+/).filter((w) => w && !/^(the|of|and)$/i.test(w));
+  if (words.length === 0) return "•";
+  return (words.length === 1 ? words[0].slice(0, 2) : words[0][0] + words[1][0]).toUpperCase();
+}
+
+// A small monogram for the outlet, so a long list scans by source.
+function SourceTile({ source }: { source: string | null | undefined }) {
+  return (
+    <span
+      aria-hidden
+      className="hidden h-10 w-10 shrink-0 place-items-center rounded-lg border bg-secondary text-[13px] font-bold tracking-tight text-foreground/70 sm:grid"
+    >
+      {sourceInitials(source)}
+    </span>
+  );
+}
+
+// One of the top-scored stories, shown large above the list.
+function FeaturedStory({ article, isNew, onOpen }: { article: NewsArticle; isNew: boolean; onOpen: () => void }) {
+  const score = Math.max(0, Math.min(100, article.relevanceScore || 0));
+  const topics = Array.isArray(article.matchedTopics) ? (article.matchedTopics as string[]).slice(0, 3) : [];
+  const body = (
+    <>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-primary">Relevance</span>
+        <span className="flex items-center gap-2">
+          {isNew && <NewPill />}
+          <span className="text-lg font-bold tabular-nums text-primary">{score}</span>
+        </span>
+      </div>
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-primary/10">
+        <div className="h-full rounded-full bg-primary" style={{ width: `${score}%` }} />
+      </div>
+      <p className="mt-3 line-clamp-3 font-semibold leading-snug text-foreground transition-colors group-hover:text-primary">
+        {article.title}
+      </p>
+      {article.summary && <p className="mt-1.5 line-clamp-3 text-sm text-muted-foreground">{article.summary}</p>}
+      {topics.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-1">
+          {topics.map((t, i) => (
+            <span key={i} className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+              {String(t)}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="mt-auto flex items-center gap-2 pt-4 text-xs text-muted-foreground">
+        <SourceTile source={article.source} />
+        <span className="min-w-0">
+          <span className="block truncate font-semibold text-foreground/80">{article.source}</span>
+          {article.publishedAt && <span>{storyWhen(article.publishedAt)}</span>}
+        </span>
+        {article.url && <ExternalLink className="ml-auto h-4 w-4 shrink-0 opacity-60 group-hover:text-primary group-hover:opacity-100" />}
+      </div>
+    </>
+  );
+  const cls =
+    "group flex h-full flex-col rounded-xl border border-t-[3px] border-t-primary bg-card p-4 shadow-sm transition-all hover:-translate-y-px hover:shadow-md";
+  return article.url ? (
+    <a href={article.url} target="_blank" rel="noopener noreferrer" onClick={onOpen} className={cls} data-testid={`featured-${article.id}`}>
+      {body}
+    </a>
+  ) : (
+    <div className={cls} data-testid={`featured-${article.id}`}>{body}</div>
+  );
 }
 
 export default function News() {
@@ -412,6 +497,49 @@ export default function News() {
   const assignedArticleIds = new Set(articleAssignments?.map(a => a.articleId) || []);
   const assignedCount = articles?.filter(a => assignedArticleIds.has(a.id)).length || 0;
   
+  const activeFeedCount = rssFeeds?.filter((f) => f.isActive).length ?? 0;
+  const scoredCount = articles?.filter((a) => (a.relevanceScore || 0) > 0).length ?? 0;
+
+  // Headline numbers, only once the stories have loaded (never a flash of zeros).
+  const headerStats: HeaderStat[] | undefined =
+    articles && articles.length > 0
+      ? ([
+          { label: `${articles.length.toLocaleString()} stories`, tone: "primary", testId: "stat-stories" },
+          highRelevanceCount > 0 ? { label: `${highRelevanceCount} highly relevant`, testId: "stat-high" } : null,
+          scoredCount > 0 ? { label: `${scoredCount.toLocaleString()} match your topics`, testId: "stat-scored" } : null,
+          uniqueSources.length > 0 ? { label: `${uniqueSources.length} outlets`, testId: "stat-outlets" } : null,
+        ] as (HeaderStat | null)[]).filter((x): x is HeaderStat => x !== null)
+      : undefined;
+
+  const filtersActive =
+    searchQuery.trim() !== "" || filterCategory !== "all" || filterSource !== "all" || filterRead !== "all";
+  const clearFilters = () => {
+    setSearchQuery("");
+    setFilterCategory("all");
+    setFilterSource("all");
+    setFilterRead("all");
+  };
+
+  // "Most relevant to you": the top-scored stories, shown big on the All tab
+  // when nothing is filtered, and left out of the list below to avoid repeats.
+  const featured = useMemo(
+    () =>
+      activeTab === "all" && !filtersActive
+        ? [...(articles ?? [])]
+            .filter((a) => (a.relevanceScore || 0) >= 50)
+            .sort((a, b) => (b.relevanceScore || 0) - (a.relevanceScore || 0))
+            .slice(0, 3)
+        : [],
+    [articles, activeTab, filtersActive],
+  );
+  const featuredIds = new Set(featured.map((a) => a.id));
+  const listArticles = (filteredArticles ?? []).filter((a) => !featuredIds.has(a.id));
+
+  // Render the list in pages so a 1,000-story feed doesn't build 1,000 cards at once.
+  const PAGE = 40;
+  const [visible, setVisible] = useState(PAGE);
+  useEffect(() => setVisible(PAGE), [activeTab, searchQuery, filterCategory, filterSource, filterRead]);
+
   const getPortalNameForArticle = (articleId: string): string | null => {
     const assignment = articleAssignments?.find(a => a.articleId === articleId);
     if (!assignment) return null;
@@ -425,39 +553,60 @@ export default function News() {
         variant="band" icon="news"
         eyebrow="Monitor"
         title={<span data-testid="text-news-title">News</span>}
-        description={`Monitor policy coverage from ${rssFeeds?.filter(f => f.isActive).length || 0} sources, scored for relevance to your clients.`}
+        description={
+          activeFeedCount > 0
+            ? `Policy coverage from ${activeFeedCount} sources, scored for relevance to your clients.`
+            : "Policy coverage, scored for relevance to your clients."
+        }
         className="mb-0"
+        stats={headerStats}
         actions={
         <>
-          <Button 
+          <Button
             variant="outline"
             onClick={() => fetchNewsMutation.mutate()}
             disabled={fetchNewsMutation.isPending}
             data-testid="button-fetch-news"
           >
             <RefreshCw className={`w-4 h-4 mr-2 ${fetchNewsMutation.isPending ? "animate-spin" : ""}`} />
-            {fetchNewsMutation.isPending ? "Fetching..." : "Refresh News"}
+            {fetchNewsMutation.isPending ? "Fetching…" : "Refresh"}
           </Button>
-          
-          <Button
-            variant="outline"
-            onClick={() => setIsKeywordsOpen(true)}
-            data-testid="button-high-intent"
-          >
-            <Target className="w-4 h-4 mr-2" />
-            High Intent
-            {highIntentKeywords && highIntentKeywords.length > 0 && (
-              <Badge variant="secondary" className="ml-2 px-1.5 tabular-nums">{highIntentKeywords.length}</Badge>
-            )}
-          </Button>
-          
-          <Dialog open={isRssDialogOpen} onOpenChange={setIsRssDialogOpen}>
-            <DialogTrigger asChild>
-              <Button variant="outline" data-testid="button-manage-feeds">
-                <Rss className="w-4 h-4 mr-2" />
-                Manage Feeds
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" data-testid="button-news-more">
+                <Settings className="w-4 h-4 mr-2" />
+                Set up
               </Button>
-            </DialogTrigger>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem onClick={() => setIsKeywordsOpen(true)} data-testid="button-high-intent">
+                <Target className="h-4 w-4 mr-2" />
+                High-intent keywords
+                {highIntentKeywords && highIntentKeywords.length > 0 && (
+                  <span className="ml-auto text-xs tabular-nums text-muted-foreground">{highIntentKeywords.length}</span>
+                )}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setIsRssDialogOpen(true)} data-testid="button-manage-feeds">
+                <Rss className="h-4 w-4 mr-2" />
+                Manage feeds
+                {activeFeedCount > 0 && <span className="ml-auto text-xs tabular-nums text-muted-foreground">{activeFeedCount}</span>}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={() => {
+                  resetForm();
+                  setIsDialogOpen(true);
+                }}
+                data-testid="button-add-article"
+              >
+                <Plus className="h-4 w-4 mr-2" />
+                Add a story by hand
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <Dialog open={isRssDialogOpen} onOpenChange={setIsRssDialogOpen}>
             <DialogContent className="max-w-2xl">
               <DialogHeader>
                 <DialogTitle>Manage RSS Feeds</DialogTitle>
@@ -701,12 +850,6 @@ export default function News() {
           </Dialog>
 
           <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-            <DialogTrigger asChild>
-              <Button onClick={() => resetForm()} data-testid="button-add-article">
-                <Plus className="w-4 h-4 mr-2" />
-                Add Article
-              </Button>
-            </DialogTrigger>
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>Add News Article</DialogTitle>
@@ -790,75 +933,32 @@ export default function News() {
           </Dialog>
         </>
         }
-      />
-
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-        <Card
-          className={`hover-elevate cursor-pointer transition-colors ${activeTab === "all" ? "border-primary bg-primary/5" : ""}`}
-          onClick={() => setActiveTab("all")}
-          data-testid="card-total-articles"
-        >
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
-              Total articles
-              <Newspaper className="h-3.5 w-3.5" />
-            </div>
-            <p className="mt-1 text-2xl font-semibold tabular-nums">{articles?.length || 0}</p>
-          </CardContent>
-        </Card>
-        <Card
-          className={`hover-elevate cursor-pointer transition-colors ${activeTab === "high-relevance" ? "border-primary bg-primary/5" : ""}`}
-          onClick={() => setActiveTab("high-relevance")}
-          data-testid="card-high-relevance"
-        >
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
-              High relevance
-              <TrendingUp className="h-3.5 w-3.5" />
-            </div>
-            <p className="mt-1 text-2xl font-semibold tabular-nums">{highRelevanceCount}</p>
-          </CardContent>
-        </Card>
-        <Card
-          className={`hover-elevate cursor-pointer transition-colors ${activeTab === "unread" ? "border-primary bg-primary/5" : ""}`}
-          onClick={() => setActiveTab("unread")}
-          data-testid="card-unread"
-        >
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
-              Unread
-              <AlertCircle className="h-3.5 w-3.5" />
-            </div>
-            <p className="mt-1 text-2xl font-semibold tabular-nums">{unreadCount}</p>
-          </CardContent>
-        </Card>
-        <Card
-          className={`hover-elevate cursor-pointer transition-colors ${activeTab === "bookmarked" ? "border-primary bg-primary/5" : ""}`}
-          onClick={() => setActiveTab("bookmarked")}
-          data-testid="card-bookmarked"
-        >
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
-              Bookmarked
-              <Bookmark className="h-3.5 w-3.5" />
-            </div>
-            <p className="mt-1 text-2xl font-semibold tabular-nums">{bookmarkedCount}</p>
-          </CardContent>
-        </Card>
-        <Card
-          className={`hover-elevate cursor-pointer transition-colors ${activeTab === "assigned" ? "border-primary bg-primary/5" : ""}`}
-          onClick={() => setActiveTab("assigned")}
-          data-testid="card-assigned"
-        >
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
-              Assigned
-              <Share2 className="h-3.5 w-3.5" />
-            </div>
-            <p className="mt-1 text-2xl font-semibold tabular-nums">{assignedCount}</p>
-          </CardContent>
-        </Card>
-      </div>
+      >
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+          <div className="-mx-1 overflow-x-auto px-1">
+          <TabsList className="h-auto bg-white/10 p-1">
+            <TabsTrigger value="all" className="rounded-md px-3 py-1 text-white/75 hover:text-white data-[state=active]:bg-white data-[state=active]:text-[#14253D] data-[state=active]:shadow-sm" data-testid="tab-all">
+              All
+            </TabsTrigger>
+            <TabsTrigger value="high-relevance" className="rounded-md px-3 py-1 text-white/75 hover:text-white data-[state=active]:bg-white data-[state=active]:text-[#14253D] data-[state=active]:shadow-sm" data-testid="tab-high-relevance">
+              <TrendingUp className="h-4 w-4 mr-1.5" />Most relevant{articles && <span className="ml-1.5 tabular-nums opacity-70">{highRelevanceCount.toLocaleString()}</span>}
+            </TabsTrigger>
+            <TabsTrigger value="unread" className="rounded-md px-3 py-1 text-white/75 hover:text-white data-[state=active]:bg-white data-[state=active]:text-[#14253D] data-[state=active]:shadow-sm" data-testid="tab-unread">
+              <AlertCircle className="h-4 w-4 mr-1.5" />Unread{articles && <span className="ml-1.5 tabular-nums opacity-70">{unreadCount.toLocaleString()}</span>}
+            </TabsTrigger>
+            <TabsTrigger value="bookmarked" className="rounded-md px-3 py-1 text-white/75 hover:text-white data-[state=active]:bg-white data-[state=active]:text-[#14253D] data-[state=active]:shadow-sm" data-testid="tab-bookmarked">
+              <Bookmark className="h-4 w-4 mr-1.5" />Saved{articles && <span className="ml-1.5 tabular-nums opacity-70">{bookmarkedCount.toLocaleString()}</span>}
+            </TabsTrigger>
+            <TabsTrigger value="assigned" className="rounded-md px-3 py-1 text-white/75 hover:text-white data-[state=active]:bg-white data-[state=active]:text-[#14253D] data-[state=active]:shadow-sm" data-testid="tab-assigned">
+              <Share2 className="h-4 w-4 mr-1.5" />Sent to portals{articles && <span className="ml-1.5 tabular-nums opacity-70">{assignedCount.toLocaleString()}</span>}
+            </TabsTrigger>
+            <TabsTrigger value="flagged" className="rounded-md px-3 py-1 text-white/75 hover:text-white data-[state=active]:bg-white data-[state=active]:text-[#14253D] data-[state=active]:shadow-sm" data-testid="tab-flagged">
+              <Flag className="h-4 w-4 mr-1.5" />Flagged
+            </TabsTrigger>
+          </TabsList>
+          </div>
+        </Tabs>
+      </PageHeader>
 
       <NewSinceStrip
         className="mb-0"
@@ -866,150 +966,157 @@ export default function News() {
         items={freshStories.map((a) => ({ id: a.id, title: a.title, href: a.url ?? "#", meta: a.meta ?? undefined, at: a.at }))}
       />
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-        <TabsList>
-          <TabsTrigger value="all" data-testid="tab-all">
-            All Articles
-          </TabsTrigger>
-          <TabsTrigger value="high-relevance" data-testid="tab-high-relevance">
-            <TrendingUp className="h-4 w-4 mr-1" />
-            High Relevance ({highRelevanceCount})
-          </TabsTrigger>
-          <TabsTrigger value="unread" data-testid="tab-unread">
-            <AlertCircle className="h-4 w-4 mr-1" />
-            Unread ({unreadCount})
-          </TabsTrigger>
-          <TabsTrigger value="bookmarked" data-testid="tab-bookmarked">
-            <Bookmark className="h-4 w-4 mr-1" />
-            Bookmarked ({bookmarkedCount})
-          </TabsTrigger>
-          <TabsTrigger value="assigned" data-testid="tab-assigned">
-            <Share2 className="h-4 w-4 mr-1" />
-            Assigned ({assignedCount})
-          </TabsTrigger>
-          <TabsTrigger value="flagged" data-testid="tab-flagged">
-            <Flag className="h-4 w-4 mr-1" />
-            Flagged
-          </TabsTrigger>
-        </TabsList>
-        </div>
-      </Tabs>
-
-      <Card>
-        <CardHeader className="p-5 pb-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="relative w-full lg:max-w-sm">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
-                placeholder="Search articles..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9"
-                data-testid="input-search-news"
+      {featured.length > 0 && (
+        <section data-testid="section-most-relevant">
+          <SectionHeader
+            title="Most relevant to you"
+            description="Scored against your firm's topics, agencies and committees."
+          />
+          <div className="grid gap-3 md:grid-cols-3">
+            {featured.map((article) => (
+              <FeaturedStory
+                key={article.id}
+                article={article}
+                isNew={isNewStory(article.id)}
+                onOpen={() => markReadMutation.mutate({ id: article.id, isRead: true })}
               />
-            </div>
-            <div className="flex gap-2 flex-wrap">
-              <Select value={filterCategory} onValueChange={setFilterCategory}>
-                <SelectTrigger className="w-[140px]" data-testid="filter-category">
-                  <SelectValue placeholder="Category" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Categories</SelectItem>
-                  {categories.map((c) => (
-                    <SelectItem key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={filterSource} onValueChange={setFilterSource}>
-                <SelectTrigger className="w-[150px]" data-testid="filter-source">
-                  <SelectValue placeholder="Source" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Sources</SelectItem>
-                  {uniqueSources.map((s) => (
-                    <SelectItem key={s} value={s || "unknown"}>{s}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={filterRead} onValueChange={setFilterRead}>
-                <SelectTrigger className="w-[120px]" data-testid="filter-read">
-                  <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All</SelectItem>
-                  <SelectItem value="unread">Unread</SelectItem>
-                  <SelectItem value="read">Read</SelectItem>
-                  <SelectItem value="flagged">Flagged</SelectItem>
-                  <SelectItem value="bookmarked">Bookmarked</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            ))}
           </div>
-        </CardHeader>
-        <CardContent className="p-5 pt-0">
+        </section>
+      )}
+
+      <section>
+        <SectionHeader
+          title={activeTab === "all" && featured.length > 0 ? "Everything else" : TAB_TITLES[activeTab] ?? "Stories"}
+          count={filteredArticles ? listArticles.length : null}
+        />
+        <div className="mb-3 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+          <div className="relative w-full lg:max-w-sm">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input
+              placeholder="Search stories…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="bg-card pl-9 shadow-sm"
+              data-testid="input-search-news"
+            />
+          </div>
+          <div className="flex gap-2 flex-wrap">
+            <Select value={filterCategory} onValueChange={setFilterCategory}>
+              <SelectTrigger className="w-[150px] bg-card shadow-sm" data-testid="filter-category">
+                <SelectValue placeholder="Category" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All categories</SelectItem>
+                {categories.map((c) => (
+                  <SelectItem key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={filterSource} onValueChange={setFilterSource}>
+              <SelectTrigger className="w-[170px] bg-card shadow-sm" data-testid="filter-source">
+                <SelectValue placeholder="Source" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All sources</SelectItem>
+                {uniqueSources.map((s) => (
+                  <SelectItem key={s} value={s || "unknown"}>{s}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={filterRead} onValueChange={setFilterRead}>
+              <SelectTrigger className="w-[130px] bg-card shadow-sm" data-testid="filter-read">
+                <SelectValue placeholder="Status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Any status</SelectItem>
+                <SelectItem value="unread">Unread</SelectItem>
+                <SelectItem value="read">Read</SelectItem>
+                <SelectItem value="flagged">Flagged</SelectItem>
+                <SelectItem value="bookmarked">Saved</SelectItem>
+              </SelectContent>
+            </Select>
+            {filtersActive && (
+              <Button variant="ghost" onClick={clearFilters} data-testid="button-clear-filters">
+                <X className="h-4 w-4 mr-1" /> Clear
+              </Button>
+            )}
+          </div>
+        </div>
+
           {isLoading ? (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {[1, 2, 3, 4, 5, 6].map((i) => (
-                <div key={i} className="rounded-lg border p-4">
-                  <div className="flex gap-4">
-                    <div className="flex-1 space-y-2">
-                      <Skeleton className="h-4 w-12 rounded-full" />
-                      <Skeleton className="h-5 w-3/4" />
-                      <Skeleton className="h-4 w-full" />
-                      <Skeleton className="h-3 w-1/3" />
-                    </div>
-                    <div className="hidden gap-1 sm:flex">
-                      <Skeleton className="h-8 w-8 rounded-md" />
-                      <Skeleton className="h-8 w-8 rounded-md" />
-                      <Skeleton className="h-8 w-8 rounded-md" />
-                    </div>
+                <div key={i} className="flex gap-4 rounded-xl border bg-card p-4 shadow-sm">
+                  <Skeleton className="hidden h-10 w-10 shrink-0 rounded-lg sm:block" />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-5 w-3/4" />
+                    <Skeleton className="h-4 w-full" />
+                    <Skeleton className="h-3 w-1/3" />
                   </div>
                 </div>
               ))}
             </div>
-          ) : filteredArticles && filteredArticles.length > 0 ? (
-            <div className="space-y-3">
-              {filteredArticles.map((article) => (
-                <Card 
-                  key={article.id} 
-                  className={`hover-elevate transition-colors shadow-none ${!article.isRead ? "border-l-2 border-l-primary" : ""}`}
+          ) : articles && articles.length === 0 ? (
+            <EmptyState
+              icon="news"
+              title="No stories yet"
+              description="Pull the latest from your sources. Each story is scored against your firm's topics, agencies and committees."
+              action={
+                <Button onClick={() => fetchNewsMutation.mutate()} disabled={fetchNewsMutation.isPending}>
+                  <RefreshCw className={`w-4 h-4 mr-2 ${fetchNewsMutation.isPending ? "animate-spin" : ""}`} />
+                  Get the latest news
+                </Button>
+              }
+            />
+          ) : listArticles.length > 0 ? (
+            <div className="space-y-2.5">
+              {listArticles.slice(0, visible).map((article) => {
+                const score = article.relevanceScore || 0;
+                return (
+                <div
+                  key={article.id}
+                  className="group relative flex overflow-hidden rounded-xl border bg-card shadow-sm transition-all hover:border-primary/30 hover:shadow-md"
                   data-testid={`news-card-${article.id}`}
                 >
-                  <CardContent className="p-4">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                  <span
+                    aria-hidden
+                    className={`w-1 shrink-0 ${score >= 70 ? "bg-primary" : score >= 40 ? "bg-primary/40" : "bg-transparent"}`}
+                  />
+                  <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 sm:flex-row sm:items-start sm:gap-4">
+                    <SourceTile source={article.source} />
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap mb-1">
+                        <div className="flex items-center gap-2 flex-wrap mb-1 empty:hidden">
                           {isNewStory(article.id) && <NewPill />}
-                          {(article.relevanceScore || 0) > 0 && (
+                          {score > 0 && (
                             <span
-                              className={`text-xs px-2 py-0.5 rounded-full font-medium tabular-nums ${getRelevanceColor(article.relevanceScore || 0)}`}
+                              className={`text-xs px-2 py-0.5 rounded-full font-semibold tabular-nums ${getRelevanceColor(score)}`}
                               title="Relevance to your firm's watchlist topics, agencies and committees (0–100)"
                             >
                               <Star className="h-3 w-3 inline mr-1" />
-                              {article.relevanceScore}
+                              {score}
                             </span>
                           )}
                           {article.isFlagged && (
                             <Flag className="h-3.5 w-3.5 text-primary fill-primary" aria-label="Flagged" />
                           )}
                           {article.isBookmarked && (
-                            <Bookmark className="h-3.5 w-3.5 text-primary fill-primary" aria-label="Bookmarked" />
+                            <Bookmark className="h-3.5 w-3.5 text-primary fill-primary" aria-label="Saved" />
                           )}
                         </div>
                         {article.url ? (
-                          <a 
-                            href={article.url} 
-                            target="_blank" 
-                            rel="noopener noreferrer" 
-                            className="font-semibold leading-snug line-clamp-2 hover:text-primary cursor-pointer transition-colors"
+                          <a
+                            href={article.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={`font-semibold leading-snug line-clamp-2 hover:text-primary cursor-pointer transition-colors ${article.isRead ? "text-muted-foreground" : "text-foreground"}`}
                             onClick={() => markReadMutation.mutate({ id: article.id, isRead: true })}
                             data-testid={`link-article-${article.id}`}
                           >
                             {article.title}
                           </a>
                         ) : (
-                          <h3 className="font-semibold leading-snug line-clamp-2">{article.title}</h3>
+                          <h3 className={`font-semibold leading-snug line-clamp-2 ${article.isRead ? "text-muted-foreground" : ""}`}>{article.title}</h3>
                         )}
                         {article.summary && (
                           <p className="text-sm text-muted-foreground mt-1 line-clamp-2">
@@ -1051,21 +1158,21 @@ export default function News() {
                             </Badge>
                           </div>
                         )}
-                        <div className="flex items-center gap-x-3 gap-y-1 mt-3 flex-wrap">
+                        <div className="flex items-center gap-x-3 gap-y-1 mt-2.5 flex-wrap">
+                          {article.source && (
+                            <span className="text-xs font-semibold text-foreground/70">
+                              {article.source}
+                            </span>
+                          )}
                           {article.category && (
                             <span className={`text-xs px-2 py-0.5 rounded-full ${getCategoryColor(article.category)}`}>
                               {article.category}
                             </span>
                           )}
-                          {article.source && (
-                            <span className="text-xs text-muted-foreground">
-                              {article.source}
-                            </span>
-                          )}
                           {article.publishedAt && (
                             <span className="text-xs text-muted-foreground flex items-center gap-1">
                               <Clock className="h-3 w-3" />
-                              {formatDistanceToNow(new Date(article.publishedAt), { addSuffix: true })}
+                              {storyWhen(article.publishedAt)}
                             </span>
                           )}
                         </div>
@@ -1181,37 +1288,40 @@ export default function News() {
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
+                  </div>
+                </div>
+                );
+              })}
+              {listArticles.length > visible && (
+                <div className="flex justify-center pt-2">
+                  <Button variant="outline" className="bg-card shadow-sm" onClick={() => setVisible((v) => v + PAGE)} data-testid="button-show-more">
+                    Show {Math.min(PAGE, listArticles.length - visible)} more
+                    <span className="ml-1.5 text-muted-foreground">· {(listArticles.length - visible).toLocaleString()} left</span>
+                  </Button>
+                </div>
+              )}
             </div>
           ) : (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-                <Newspaper className="h-5 w-5 text-muted-foreground" />
-              </div>
-              <p className="mt-4 text-sm font-semibold">No articles found</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {searchQuery || filterCategory !== "all" || filterRead !== "all"
-                  ? "Try adjusting your filters."
-                  : "Refresh to pull the latest articles from all sources."}
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed bg-card/60 py-12 text-center">
+              <Newspaper className="h-6 w-6 text-muted-foreground" />
+              <p className="mt-3 text-sm font-semibold">
+                {filtersActive ? "No stories match these filters" : "Nothing here yet"}
               </p>
-              {!searchQuery && filterCategory === "all" && filterRead === "all" && (
-                <Button
-                  size="sm"
-                  className="mt-4"
-                  onClick={() => fetchNewsMutation.mutate()}
-                  disabled={fetchNewsMutation.isPending}
-                >
-                  <RefreshCw className={`w-4 h-4 mr-2 ${fetchNewsMutation.isPending ? "animate-spin" : ""}`} />
-                  Fetch News Now
+              <p className="mt-1 text-sm text-muted-foreground">
+                {filtersActive
+                  ? "Try a different search, or clear the filters."
+                  : activeTab === "all"
+                    ? "Everything else is in Most relevant above."
+                    : "Stories you save, flag or send to a portal show up here."}
+              </p>
+              {filtersActive && (
+                <Button size="sm" variant="outline" className="mt-4" onClick={clearFilters}>
+                  Clear filters
                 </Button>
               )}
             </div>
           )}
-        </CardContent>
-      </Card>
+      </section>
 
       {/* Forward Article Dialog */}
       <Dialog open={!!forwardArticleId} onOpenChange={(open) => !open && setForwardArticleId(null)}>
