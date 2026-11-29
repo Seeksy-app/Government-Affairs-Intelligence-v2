@@ -134,9 +134,9 @@ export function Shortcuts() {
               data-testid={`shortcut-${s.key}`}
             >
               {s.icon3d ? (
-                <Icon3D name={s.icon3d} className="h-9 w-9" />
+                <Icon3D name={s.icon3d} className="h-10 w-10" />
               ) : (
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                   <s.icon className="h-4 w-4" />
                 </span>
               )}

@@ -344,7 +344,7 @@ function RailButton({
   const content = (
     <>
       {RAIL_3D[item.key] ? (
-        <Icon3D name={RAIL_3D[item.key]!} className="h-7 w-7" />
+        <Icon3D name={RAIL_3D[item.key]!} className="h-8 w-8" />
       ) : (
         <item.icon className="h-5 w-5" strokeWidth={current ? 2.1 : 1.75} />
       )}

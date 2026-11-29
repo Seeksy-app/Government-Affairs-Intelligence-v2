@@ -1594,7 +1594,7 @@ export default function StrategyBoardPage() {
       data-testid={`button-view-${v.id}`}
     >
       {STRATEGY_3D[v.id] ? (
-        <Icon3D name={STRATEGY_3D[v.id]!} className="h-9 w-9" />
+        <Icon3D name={STRATEGY_3D[v.id]!} className="h-10 w-10" />
       ) : (
         <v.icon className={`h-5 w-5 ${activeView === v.id ? "text-primary" : "text-muted-foreground"}`} />
       )}
