@@ -1,24 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { formatDistanceToNow } from "date-fns";
-import { ArrowRight, Eye, Loader2, MessageCircleQuestion, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ArrowRight, Loader2, MessageCircleQuestion } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { openAIChat } from "@/components/global-ai-chat";
 import { useAuth } from "@/hooks/use-auth";
 import { useFirmSetup } from "@/hooks/use-firm-setup";
 import { GetAhead } from "@/components/today/setup-cards";
-import type { Brief, ConcernLevel } from "@shared/schema";
+import type { Brief } from "@shared/schema";
+import { CONCERN_LEVELS, stripCitations } from "@/components/briefs/concern-levels";
 
-const LEVEL: Record<ConcernLevel, { label: string; icon: typeof Eye; pill: string; bar: string }> = {
-  low: { label: "Low concern", icon: ShieldCheck, pill: "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300", bar: "bg-emerald-500" },
-  watch: { label: "Worth watching", icon: Eye, pill: "bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300", bar: "bg-amber-500" },
-  act: { label: "Act now", icon: ShieldAlert, pill: "bg-[#A53B39] text-white", bar: "bg-[#A53B39]" },
-};
-
-// Strip the [n] citation markers for the short preview.
-function preview(text: string) {
-  return text.replace(/\s*\[\d+\](\[\d+\])*/g, "").trim();
-}
+const LEVEL = CONCERN_LEVELS;
+const preview = stripCitations;
 
 // "Should I be worried?" answers, front and center on Today: the firm's most
 // recent questions with their bottom line, plus a way to ask a new one.

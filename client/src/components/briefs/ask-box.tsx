@@ -38,11 +38,15 @@ export function useAskBrief() {
 export function AskBox({
   showExamples = true,
   showHeading = true,
+  variant = "card",
 }: {
   showExamples?: boolean;
   /** Off where the page title already says "Should I be worried?". */
   showHeading?: boolean;
+  /** "band": no card of its own, for sitting inside a navy PageHeader band. */
+  variant?: "card" | "band";
 }) {
+  const band = variant === "band";
   const [question, setQuestion] = useState("");
   const [clientContext, setClientContext] = useState("");
   const [showContext, setShowContext] = useState(false);
@@ -61,20 +65,29 @@ export function AskBox({
     ask.mutate({ question: trimmed, clientContext: clientContext.trim() || null, firmClientId: forClient });
   };
 
-  // A light card: one field with its button inside, options underneath.
+  // A light card: one field with its button inside, options underneath. In the
+  // band, the field is the only light surface and the page header explains it.
   return (
-    <div className="rounded-xl border bg-card p-5 shadow-sm sm:p-6" data-testid="card-ask-box">
-      {showHeading && (
+    <div className={band ? "" : "rounded-xl border bg-card p-5 shadow-sm sm:p-6"} data-testid="card-ask-box">
+      {showHeading && !band && (
         <div className="mb-1 flex items-center gap-2">
           <MessageCircleQuestion className="h-5 w-5 shrink-0 text-primary" />
           <h2 className="text-lg font-semibold tracking-tight">Should I be worried?</h2>
         </div>
       )}
-      <p className="mb-3 text-sm text-muted-foreground">
-        Paste a headline, a link, or a bill number, or just ask. We find the sources and write a calm, cited answer in
-        about a minute.
-        {wary && " Every sentence links to the source it came from, so you can check each claim yourself."}
-      </p>
+      {band ? (
+        wary && (
+          <p className="mb-3 text-sm text-white/70">
+            Every sentence links to the source it came from, so you can check each claim yourself.
+          </p>
+        )
+      ) : (
+        <p className="mb-3 text-sm text-muted-foreground">
+          Paste a headline, a link, or a bill number, or just ask. We find the sources and write a calm, cited answer in
+          about a minute.
+          {wary && " Every sentence links to the source it came from, so you can check each claim yourself."}
+        </p>
+      )}
 
       <form
         onSubmit={(e) => {
@@ -82,7 +95,13 @@ export function AskBox({
           submit();
         }}
       >
-        <div className="rounded-lg border bg-background transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
+        <div
+          className={
+            band
+              ? "ga-light rounded-lg border shadow-[0_12px_32px_-12px_rgba(0,0,0,0.5)] transition-colors focus-within:ring-2 focus-within:ring-[#6CC3EE]/60"
+              : "rounded-lg border bg-background transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20"
+          }
+        >
           <Textarea
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
@@ -163,13 +182,17 @@ export function AskBox({
 
       {showExamples && !trimmed && (
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          <span className="text-xs text-muted-foreground">Try:</span>
+          <span className={band ? "text-xs text-white/60" : "text-xs text-muted-foreground"}>Try:</span>
           {EXAMPLES.map((ex) => (
             <button
               key={ex}
               type="button"
               onClick={() => setQuestion(ex)}
-              className="max-w-full truncate rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+              className={
+                band
+                  ? "max-w-full truncate rounded-full border border-white/20 bg-white/5 px-2.5 py-0.5 text-xs text-white/80 transition-colors hover:border-white/40 hover:bg-white/10 hover:text-white"
+                  : "max-w-full truncate rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+              }
             >
               {ex}
             </button>
