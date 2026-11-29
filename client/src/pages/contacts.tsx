@@ -34,7 +34,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Users, Plus, Search, MoreHorizontal, Edit, Trash2, Star, Mail, Phone, Building2, FolderOpen, X } from "lucide-react";
 import {
   DropdownMenu,
@@ -53,20 +52,22 @@ type SortKey = "priority" | "name" | "recent";
 
 const CHAMBERS = ["House", "Senate", "Administration", "Agency", "Lobbyist", "Other"];
 
-const BAND_TAB =
-  "rounded-md px-3 py-1 text-white/75 hover:text-white data-[state=active]:bg-white data-[state=active]:text-[#14253D] data-[state=active]:shadow-sm";
+const BAND_FILTER =
+  "rounded-md px-3 py-1 text-sm font-medium text-white/75 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 aria-pressed:bg-white aria-pressed:text-[#14253D] aria-pressed:shadow-sm";
 
 // Contacts arrive as "D"/"R"/"I" from the form and as "Democrat"/"Republican"
 // from the Staff Directory's "Add to Client Contacts", so read both.
 function partyOf(party: string | null | undefined): { label: string; cls: string } | null {
-  const p = (party || "").trim().toLowerCase();
+  const raw = (party || "").trim();
+  const p = raw.toLowerCase();
   if (!p || p === "n/a") return null;
-  if (p === "d" || p.startsWith("dem"))
+  if (["d", "dem", "democrat", "democratic"].includes(p))
     return { label: "Democrat", cls: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300" };
-  if (p === "r" || p.startsWith("rep"))
+  if (["r", "rep", "republican"].includes(p))
     return { label: "Republican", cls: "border-red-200 bg-red-50 text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300" };
-  if (p === "i" || p.startsWith("ind")) return { label: "Independent", cls: "bg-muted text-foreground/80" };
-  return { label: party!.trim(), cls: "" };
+  if (["i", "ind", "independent"].includes(p)) return { label: "Independent", cls: "bg-muted text-foreground/80" };
+  // Anything else is shown exactly as stored.
+  return { label: raw, cls: "" };
 }
 
 function initialsOf(c: Pick<Contact, "firstName" | "lastName">) {
@@ -331,7 +332,7 @@ export default function Contacts() {
     queryKey: ["/api/contacts"],
   });
 
-  const { data: contactLists } = useQuery<ContactList[]>({
+  const { data: contactLists, error: listsError, refetch: refetchLists } = useQuery<ContactList[]>({
     queryKey: ["/api/contact-lists"],
   });
 
@@ -725,25 +726,26 @@ export default function Contacts() {
         </>
         }
       >
-        {contacts && total > 0 && lists.length > 0 && (
-          <Tabs value={activeList} onValueChange={setFilterList}>
-            <TabsList className="h-auto max-w-full flex-wrap justify-start bg-white/10 p-1" aria-label="Contact lists">
-              <TabsTrigger value="all" className={BAND_TAB} data-testid="tab-list-all">
-                All <span className="ml-1.5 tabular-nums opacity-70">{total}</span>
-              </TabsTrigger>
-              {lists.map((l) => (
-                <TabsTrigger key={l.id} value={l.id} className={BAND_TAB} data-testid={`tab-list-${l.id}`}>
-                  {l.name}
-                  <span className="ml-1.5 tabular-nums opacity-70">{contacts.filter((c) => c.listId === l.id).length}</span>
-                </TabsTrigger>
-              ))}
-              {unlistedCount > 0 && (
-                <TabsTrigger value="unlisted" className={BAND_TAB} data-testid="tab-list-unlisted">
-                  Not in a list <span className="ml-1.5 tabular-nums opacity-70">{unlistedCount}</span>
-                </TabsTrigger>
-              )}
-            </TabsList>
-          </Tabs>
+        {lists.length > 0 && (
+          <div className="inline-flex max-w-full flex-wrap gap-1 rounded-lg bg-white/10 p-1" role="group" aria-label="Show contacts from list">
+            {[
+              { id: "all", name: "All", n: total },
+              ...lists.map((l) => ({ id: l.id, name: l.name, n: contacts?.filter((c) => c.listId === l.id).length ?? 0 })),
+              { id: "unlisted", name: "Not in a list", n: unlistedCount },
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={BAND_FILTER}
+                aria-pressed={activeList === f.id}
+                onClick={() => setFilterList(f.id)}
+                data-testid={`tab-list-${f.id}`}
+              >
+                {f.name}
+                {contacts && <span className="ml-1.5 tabular-nums opacity-70">{f.n}</span>}
+              </button>
+            ))}
+          </div>
         )}
       </PageHeader>
 
@@ -808,6 +810,18 @@ export default function Contacts() {
         />
       ) : (
         <section className="space-y-4" aria-label="Contacts">
+          {contactsError && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200" role="alert">
+              <span>We couldn't refresh your contacts, so this may be out of date.</span>
+              <Button size="sm" variant="outline" onClick={() => refetchContacts()}>Try again</Button>
+            </div>
+          )}
+          {listsError && !contactLists && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200" role="alert">
+              <span>We couldn't load your contact lists.</span>
+              <Button size="sm" variant="outline" onClick={() => refetchLists()}>Try again</Button>
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-3 rounded-xl border bg-card p-3 shadow-sm sm:grid-cols-[minmax(0,1fr)_180px_180px_auto]">
             <div className="relative min-w-0">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -851,12 +865,14 @@ export default function Contacts() {
           {filteredContacts.length === 0 ? (
             <div className="rounded-xl border bg-card px-6 py-10 text-center shadow-sm" data-testid="contacts-no-match">
               <p className="text-base font-semibold text-foreground">
-                {filtered ? "Nobody in this list yet" : "No contacts match"}
+                {!filtered ? "No contacts match" : activeList === "unlisted" ? "Everyone is in a list" : "Nobody in this list yet"}
               </p>
               <p className="mt-1 text-sm text-muted-foreground">
-                {filtered
-                  ? "Use a contact's ⋯ menu to add them here, or set the list when you add someone."
-                  : "Try a shorter name, or widen the chamber."}
+                {!filtered
+                  ? "Try a shorter name, or widen the chamber."
+                  : activeList === "unlisted"
+                    ? "Every contact belongs to one of your lists."
+                    : "Use a contact's ⋯ menu to add them here, or set the list when you add someone."}
               </p>
               {!filtered && (
                 <Button variant="outline" className="mt-4" onClick={clearFilters}>
