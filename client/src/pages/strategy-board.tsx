@@ -667,6 +667,9 @@ function StrategyKanbanBoard({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/strategy/boards", selectedBoardId, "cards"] });
     },
+    onError: (error: Error) => {
+      toast({ title: "Couldn't move that target", description: error.message, variant: "destructive" });
+    },
   });
 
   const deleteCardMutation = useMutation({
@@ -675,6 +678,9 @@ function StrategyKanbanBoard({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/strategy/boards", selectedBoardId, "cards"] });
+    },
+    onError: (error: Error) => {
+      toast({ title: "Couldn't remove that target", description: error.message, variant: "destructive" });
     },
   });
 
