@@ -780,6 +780,18 @@ export default function Contacts() {
         </DialogContent>
       </Dialog>
 
+      {contactsError && contacts && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200" role="alert">
+          <span>We couldn't refresh your contacts, so this may be out of date.</span>
+          <Button size="sm" variant="outline" onClick={() => refetchContacts()}>Try again</Button>
+        </div>
+      )}
+      {listsError && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200" role="alert">
+          <span>We couldn't load your contact lists.</span>
+          <Button size="sm" variant="outline" onClick={() => refetchLists()}>Try again</Button>
+        </div>
+      )}
       {contactsError && !contacts ? (
         <div className="flex flex-col items-center rounded-xl border bg-card px-6 py-10 text-center shadow-sm" role="alert">
           <p className="text-base font-semibold text-foreground">We couldn't load your contacts</p>
@@ -810,18 +822,6 @@ export default function Contacts() {
         />
       ) : (
         <section className="space-y-4" aria-label="Contacts">
-          {contactsError && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200" role="alert">
-              <span>We couldn't refresh your contacts, so this may be out of date.</span>
-              <Button size="sm" variant="outline" onClick={() => refetchContacts()}>Try again</Button>
-            </div>
-          )}
-          {listsError && !contactLists && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200" role="alert">
-              <span>We couldn't load your contact lists.</span>
-              <Button size="sm" variant="outline" onClick={() => refetchLists()}>Try again</Button>
-            </div>
-          )}
           <div className="grid grid-cols-1 gap-3 rounded-xl border bg-card p-3 shadow-sm sm:grid-cols-[minmax(0,1fr)_180px_180px_auto]">
             <div className="relative min-w-0">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
