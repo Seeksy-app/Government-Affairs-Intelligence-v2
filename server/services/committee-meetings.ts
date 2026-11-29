@@ -42,7 +42,7 @@ export type CommitteeMeetingsResult = {
   stale: boolean;
 };
 
-type CacheEntry<T> = { at: number; data: T; ttl?: number };
+type CacheEntry<T> = { at: number; data: T; ttl?: number; stale?: boolean };
 const listCache = new Map<string, CacheEntry<CommitteeMeetingSummary[]>>();
 const detailCache = new Map<string, CacheEntry<CommitteeMeetingSummary>>();
 const inflight = new Map<string, Promise<CommitteeMeetingsResult>>();
@@ -153,22 +153,24 @@ async function loadMeetings(
     .slice(0, limit + EXTRA_CANDIDATES);
 
   const now = Date.now();
-  // null = the detail call failed and we have no earlier copy. Those are left
-  // out (a list record has no meeting date, so it would pose as "date to be
-  // announced") and the list is cached briefly so they get retried.
-  const detailed = await mapLimit(newest, DETAIL_CONCURRENCY, async (m): Promise<CommitteeMeetingSummary | null> => {
+  // A failed detail call falls back to our earlier copy of that meeting, or
+  // is left out when we have none (a list record has no meeting date, so it
+  // would pose as "date to be announced"). Either way it counts as a failure:
+  // the list is cached briefly so it gets retried, and flagged stale.
+  type Loaded = { summary: CommitteeMeetingSummary | null; failed: boolean };
+  const detailed = await mapLimit(newest, DETAIL_CONCURRENCY, async (m): Promise<Loaded> => {
     const key = `${congress}:${chamber}:${m.eventId}`;
     const cached = detailCache.get(key);
     // A changed updateDate means Congress.gov edited the meeting (moved,
     // canceled, witnesses added): refetch even inside the TTL.
     if (cached && !fresh && now - cached.at < DETAIL_TTL_MS && cached.data.updateDate === (m.updateDate ?? null)) {
-      return cached.data;
+      return { summary: cached.data, failed: false };
     }
     try {
       const r = await fetch(
         `https://api.congress.gov/v3/committee-meeting/${congress}/${chamber}/${m.eventId}?api_key=${apiKey}&format=json`,
       );
-      if (!r.ok) return cached?.data ?? null;
+      if (!r.ok) return { summary: cached?.data ?? null, failed: true };
       const body = await r.json();
       const summary = summarize(body?.committeeMeeting ?? m, chamber, congress);
       detailCache.delete(key);
@@ -179,14 +181,16 @@ async function loadMeetings(
         if (oldest === undefined) break;
         detailCache.delete(oldest);
       }
-      return summary;
+      return { summary, failed: false };
     } catch {
-      return cached?.data ?? null;
+      return { summary: cached?.data ?? null, failed: true };
     }
   });
 
-  const ok = detailed.filter((m): m is CommitteeMeetingSummary => m !== null);
-  const failures = detailed.length - ok.length;
+  const ok = detailed.map((d) => d.summary).filter((m): m is CommitteeMeetingSummary => m !== null);
+  const failures = detailed.filter((d) => d.failed).length;
+  // Every detail call failed: that's an outage, not an empty schedule.
+  if (newest.length > 0 && ok.length === 0) throw new Error("Congress API error: all meeting details failed");
 
   // Everything from today on (or not yet dated) comes first; recent past
   // meetings fill the remaining slots, newest first.
@@ -224,21 +228,25 @@ export async function getCommitteeMeetings(opts: {
   const cached = listCache.get(key);
   const age = cached ? Date.now() - cached.at : Infinity;
   const fresh = !!opts.fresh && age > FRESH_MIN_AGE_MS;
-  if (cached && !fresh && age < (cached.ttl ?? LIST_TTL_MS)) return { meetings: cached.data, stale: false };
+  if (cached && !fresh && age < (cached.ttl ?? LIST_TTL_MS)) return { meetings: cached.data, stale: !!cached.stale };
 
   const pending = inflight.get(key);
   if (pending) return pending;
 
   const p = loadMeetings(apiKey, chamber, congress, limit, fresh)
     .then(({ meetings, failures }) => {
-      listCache.set(key, { at: Date.now(), data: meetings, ttl: failures > 0 ? PARTIAL_TTL_MS : LIST_TTL_MS });
-      if (failures > 0) console.warn(`[hearings] ${failures} ${chamber} meeting detail(s) failed; retrying in 1 min`);
-      return { meetings, stale: false };
+      const partial = failures > 0;
+      listCache.set(key, { at: Date.now(), data: meetings, ttl: partial ? PARTIAL_TTL_MS : LIST_TTL_MS, stale: partial });
+      if (partial) console.warn(`[hearings] ${failures} ${chamber} meeting detail(s) failed; retrying in 1 min`);
+      return { meetings, stale: partial };
     })
     .catch((err) => {
       // Serve the last good copy rather than an error when Congress.gov
       // hiccups, flagged so the page can say the refresh didn't work.
-      if (cached) return { meetings: cached.data, stale: true };
+      if (cached) {
+        console.warn(`[hearings] ${chamber} list load failed; serving last good copy:`, (err as Error)?.message);
+        return { meetings: cached.data, stale: true };
+      }
       throw err;
     })
     .finally(() => inflight.delete(key));

@@ -179,9 +179,6 @@ async function fetchMeetingsWithStatus(chamber: Chamber, fresh = false): Promise
   return { meetings: await res.json(), stale: res.headers.get("X-Data-Stale") === "1" };
 }
 
-async function fetchMeetings(chamber: Chamber): Promise<CommitteeMeeting[]> {
-  return (await fetchMeetingsWithStatus(chamber)).meetings;
-}
 
 function readChamber(): Chamber {
   try {
@@ -212,9 +209,11 @@ export default function CongressionalSchedules() {
   const calendarData = calendarQuery.data;
 
   const meetingsKey = ["/api/congress/schedule/committee-meetings", chamber] as const;
-  const meetingsQuery = useQuery<CommitteeMeeting[]>({
+  // Data carries the server's stale flag so the "last copy" notice shows for
+  // automatic reloads too, until a clean load clears it.
+  const meetingsQuery = useQuery<{ meetings: CommitteeMeeting[]; stale: boolean }>({
     queryKey: meetingsKey,
-    queryFn: () => fetchMeetings(chamber),
+    queryFn: () => fetchMeetingsWithStatus(chamber),
     // Match the server's 10-minute cache so an open page picks up moved or
     // canceled hearings. No placeholder across chambers: showing House rows
     // under a Senate heading (with live share actions) would mislead.
@@ -222,7 +221,8 @@ export default function CongressionalSchedules() {
     refetchInterval: MEETINGS_REFRESH_MS,
     refetchOnWindowFocus: true,
   });
-  const meetings = meetingsQuery.data;
+  const meetings = meetingsQuery.data?.meetings;
+  const meetingsStale = !!meetingsQuery.data?.stale || (meetingsQuery.isError && !!meetings);
 
   const floorQuery = useQuery<FloorActivity[]>({ queryKey: ["/api/congress/schedule/leadership"] });
 
@@ -266,8 +266,11 @@ export default function CongressionalSchedules() {
     try {
       calendarQuery.refetch();
       floorQuery.refetch();
-      const { meetings: fresh, stale } = await fetchMeetingsWithStatus(chamber, true);
-      queryClient.setQueryData(meetingsKey, fresh);
+      const result = await fetchMeetingsWithStatus(chamber, true);
+      // Drop any poll still in flight so its older answer can't overwrite this one.
+      await queryClient.cancelQueries({ queryKey: meetingsKey });
+      queryClient.setQueryData(meetingsKey, result);
+      const stale = result.stale;
       if (stale) {
         toast({ title: "Congress.gov didn't answer", description: "Showing the last copy we loaded. Try again in a moment." });
       }
@@ -471,10 +474,10 @@ export default function CongressionalSchedules() {
             </div>
           </div>
 
-          {meetingsQuery.isError && meetings && (
+          {meetingsStale && meetings && (
             <p className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300" role="status">
               <AlertTriangle className="h-4 w-4 shrink-0" />
-              We couldn't refresh the meetings, so this is the last copy we loaded.
+              Congress.gov didn't fully answer, so some meetings may be missing or out of date. We'll try again in a minute.
             </p>
           )}
 
