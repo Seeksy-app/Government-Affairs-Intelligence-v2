@@ -40,7 +40,10 @@ function StatusPill({ status }: { status: string }) {
 }
 
 function QuestionRow({ brief }: { brief: Brief }) {
-  const level = levelOf(brief);
+  // A re-run keeps the old content until it finishes, so "writing" and
+  // "didn't finish" win over the previous level.
+  const busy = brief.status === "generating" || brief.status === "failed";
+  const level = busy ? null : levelOf(brief);
   const meta = level ? CONCERN_LEVELS[level] : null;
   const answer = brief.content?.bottomLine?.answer;
   const LevelIcon = meta?.icon;
@@ -68,7 +71,7 @@ function QuestionRow({ brief }: { brief: Brief }) {
           <p className="mt-1.5 line-clamp-1 font-semibold text-foreground transition-colors group-hover:text-primary">
             {brief.title}
           </p>
-          {answer && <p className="mt-0.5 line-clamp-2 text-sm text-muted-foreground">{stripCitations(answer)}</p>}
+          {answer && !busy && <p className="mt-0.5 line-clamp-2 text-sm text-muted-foreground">{stripCitations(answer)}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-4 text-xs text-muted-foreground">
           {brief.updatedAt && <span>{formatDistanceToNow(new Date(brief.updatedAt), { addSuffix: true })}</span>}
@@ -112,8 +115,10 @@ export default function BriefsList() {
         ]
       : undefined;
 
-  const shown = filter === "all" ? briefs ?? [] : (briefs ?? []).filter((b) => levelOf(b) === filter);
   const showFilters = FILTER_ORDER.filter((l) => counts[l] > 0).length > 1;
+  // Fall back to "All" if the chosen level empties out or the chips go away.
+  const activeFilter: Filter = filter !== "all" && showFilters && counts[filter] > 0 ? filter : "all";
+  const shown = activeFilter === "all" ? briefs ?? [] : (briefs ?? []).filter((b) => levelOf(b) === activeFilter);
 
   return (
     <PageShell className="space-y-8">
@@ -143,17 +148,16 @@ export default function BriefsList() {
           description={briefs && briefs.length > 0 ? "Newest first, each with its bottom line." : undefined}
           actions={
             showFilters ? (
-              <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Filter by concern level">
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by concern level">
                 {(["all", ...FILTER_ORDER] as Filter[])
                   .filter((f) => f === "all" || counts[f] > 0)
                   .map((f) => {
-                    const on = filter === f;
+                    const on = activeFilter === f;
                     return (
                       <button
                         key={f}
                         type="button"
-                        role="radio"
-                        aria-checked={on}
+                        aria-pressed={on}
                         onClick={() => setFilter(f)}
                         className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                           on ? "bg-primary text-primary-foreground shadow-sm" : "border bg-card text-muted-foreground hover:text-foreground"
