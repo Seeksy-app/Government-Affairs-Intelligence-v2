@@ -10,6 +10,11 @@
 // never from a laptop. At most one attempt per night, and never while
 // another sync (manual or scheduled) is running.
 //
+// A failed or rejected call changes nothing: syncStaffers only writes rows
+// LegiStorm returned, and the retired pass runs only after a good sync. So
+// while the subscription is lapsed (it expired in 2026; the saved directory
+// is kept until it's renewed) this costs one rejected request a week.
+//
 // Cost: a full pull of every staffer took 34 API pages (~1 minute) in March
 // 2026, so a weekly change-only pull is a few pages plus one retired-ids call.
 // The service already waits 300 ms between pages.
@@ -28,6 +33,10 @@ const RUN_HOUR_ET = 3; // 3:00–3:59 a.m. Eastern
 const WEEKLY_DAY_ET = "Sun";
 const CATCH_UP_AFTER = 8 * DAY;
 const MIN_GAP_BETWEEN_ATTEMPTS = 20 * HOUR;
+
+// Changing LEGISTORM_API_KEY on Render restarts the server, so a key
+// rejection from before this boot may already be fixed.
+const BOOTED_AT = new Date();
 
 let started = false;
 let checking = false;
@@ -69,13 +78,23 @@ async function dueReason(now: Date): Promise<string | null> {
   const lastAt = lastCompleted?.completedAt?.getTime() ?? 0;
   if (now.getTime() - lastAt < CATCH_UP_AFTER) return null;
 
-  // If the key itself was rejected last time, retrying every night won't
-  // help; wait for the weekly slot (one request a week) instead.
-  const [lastRun] = await db.select({ status: legistormSyncLog.status, errorMessage: legistormSyncLog.errorMessage })
+  // If this server's key was rejected last time (e.g. the LegiStorm
+  // subscription lapsed), retrying every night won't help; wait for the
+  // weekly slot (one request a week). A rejection from before this boot
+  // doesn't count: the key may have been replaced since.
+  const [lastRun] = await db.select({
+    status: legistormSyncLog.status,
+    errorMessage: legistormSyncLog.errorMessage,
+    startedAt: legistormSyncLog.startedAt,
+  })
     .from(legistormSyncLog)
     .orderBy(desc(legistormSyncLog.startedAt))
     .limit(1);
-  if (lastRun?.status === "failed" && isAuthError(lastRun.errorMessage)) return null;
+  if (
+    lastRun?.status === "failed" &&
+    isAuthError(lastRun.errorMessage) &&
+    lastRun.startedAt && lastRun.startedAt >= BOOTED_AT
+  ) return null;
 
   return lastAt ? `catch-up (last completed ${new Date(lastAt).toISOString().slice(0, 10)})` : "catch-up (never completed)";
 }
@@ -94,7 +113,7 @@ async function runScheduledSync(reason: string): Promise<void> {
 
   if (!result.ok) {
     const hint = isAuthError(result.error)
-      ? " — LegiStorm rejected the API key; check LEGISTORM_API_KEY on Render or the LegiStorm subscription"
+      ? " — LegiStorm rejected the API key (subscription expired?). Saved staffer data is untouched. After renewing, update LEGISTORM_API_KEY on Render; the next 3 a.m. ET check will catch up"
       : "";
     console.error(`${TAG} incremental sync failed after ${secs}s (log ${logId}): ${result.error}${hint}`);
     return;

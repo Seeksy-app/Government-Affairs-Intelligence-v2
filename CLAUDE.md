@@ -217,8 +217,15 @@ Working end-to-end:
    `legistorm_staffers.positions` JSONB (person/office/date tuples) + BFS
    from known contacts to target office; `findSchedulerForMember()` in
    legistorm-service.ts exists unused ("who books the meeting").
-3. **Staleness**: `syncRetiredStaffers()` has ZERO callers; incremental
-   LegiStorm sync is manual-only. Wire both into index.ts schedulers.
+3. **Staleness**: weekly LegiStorm refresh is wired in
+   (server/services/legistorm-scheduler.ts: Sunday 3 a.m. ET incremental +
+   retired pass, nightly catch-up when >8 days behind, Render only, logs
+   `[legistorm]`). **The LegiStorm API subscription has EXPIRED** (Andrew,
+   2026-11-29). `legistorm_staffers` (16,753 rows, last synced 2026-03-24) is
+   the saved copy until he renews; never delete or bulk-overwrite it. Until
+   then the scheduler logs one rejected (401) request a week, which is
+   harmless. After renewal: update LEGISTORM_API_KEY on Render, and the next
+   night catches up.
 4. Chat: add `search_bills` (Congress.gov) as second tool; possibly
    press-release search.
 5. `client_profiles` is per-FIRM not per-end-client — schema change needed
