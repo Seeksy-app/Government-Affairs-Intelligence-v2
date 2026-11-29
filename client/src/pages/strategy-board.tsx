@@ -1,3 +1,4 @@
+import { Icon3D, type Icon3DName } from "@/components/icon-3d";
 import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -25,6 +26,14 @@ import type { StrategyBoard, StrategyCard, LegistormStaffer } from "@shared/sche
 import { PageHeader, PageShell } from "@/components/page-header";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+
+const STRATEGY_3D: Partial<Record<string, Icon3DName>> = {
+  kanban: "pipeline",
+  pathfinder: "path",
+  "bill-influence": "influence",
+  access: "access",
+  "power-grid": "grid",
+};
 
 function EmptyState({
   icon: Icon,
@@ -1584,7 +1593,11 @@ export default function StrategyBoardPage() {
       }`}
       data-testid={`button-view-${v.id}`}
     >
-      <v.icon className={`h-5 w-5 ${activeView === v.id ? "text-primary" : "text-muted-foreground"}`} />
+      {STRATEGY_3D[v.id] ? (
+        <Icon3D name={STRATEGY_3D[v.id]!} className="h-9 w-9" />
+      ) : (
+        <v.icon className={`h-5 w-5 ${activeView === v.id ? "text-primary" : "text-muted-foreground"}`} />
+      )}
       <span className={`w-full truncate text-xs font-semibold ${activeView === v.id ? "text-primary" : "text-foreground/80"}`}>{v.label}</span>
     </button>
   );

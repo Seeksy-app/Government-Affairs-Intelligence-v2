@@ -1,3 +1,4 @@
+import { Icon3D, type Icon3DName } from "@/components/icon-3d";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -305,6 +306,22 @@ export function UserMenu({ side = "bottom" }: { side?: "right" | "top" | "bottom
 
 // ─── Desktop: icon rail + floating menus ─────────────────────────────────────
 
+// Rail items drawn with the glossy 3D icons; anything else keeps its line icon.
+const RAIL_3D: Partial<Record<string, Icon3DName>> = {
+  today: "today",
+  news: "news",
+  press: "press",
+  markets: "markets",
+  worried: "worried",
+  people: "people",
+  strategy: "strategy",
+  research: "research",
+  cards: "cards",
+  bills: "bills",
+  hearings: "hearings",
+  knowledge: "help",
+};
+
 function RailButton({
   item,
   current,
@@ -326,7 +343,11 @@ function RailButton({
   }`;
   const content = (
     <>
-      <item.icon className="h-5 w-5" strokeWidth={current ? 2.1 : 1.75} />
+      {RAIL_3D[item.key] ? (
+        <Icon3D name={RAIL_3D[item.key]!} className="h-7 w-7" />
+      ) : (
+        <item.icon className="h-5 w-5" strokeWidth={current ? 2.1 : 1.75} />
+      )}
       <span className={`text-[11px] leading-none ${current ? "font-semibold" : "font-medium"}`}>{item.label}</span>
     </>
   );

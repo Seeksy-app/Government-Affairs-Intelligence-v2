@@ -1,3 +1,4 @@
+import { Icon3D, type Icon3DName } from "@/components/icon-3d";
 import { useState } from "react";
 import { Link } from "wouter";
 import { useMutation } from "@tanstack/react-query";
@@ -25,21 +26,21 @@ import { useFirmSetup } from "@/hooks/use-firm-setup";
 import { MAX_SHORTCUTS } from "@shared/onboarding";
 
 // Pages a firm can pin to Today. Keys are stored in client_profiles.onboarding.shortcuts.
-const SHORTCUTS: Array<{ key: string; label: string; href: string; icon: LucideIcon }> = [
-  { key: "staffers", label: "Staff Directory", href: "/staffers", icon: Briefcase },
-  { key: "bills", label: "Tracked Bills", href: "/bills", icon: ScrollText },
-  { key: "hearings", label: "Hearings", href: "/schedules", icon: CalendarDays },
-  { key: "contacts", label: "Contacts", href: "/contacts", icon: Users },
+const SHORTCUTS: Array<{ key: string; label: string; href: string; icon: LucideIcon; icon3d?: Icon3DName }> = [
+  { key: "staffers", label: "Staff Directory", href: "/staffers", icon: Briefcase, icon3d: "people" },
+  { key: "bills", label: "Tracked Bills", href: "/bills", icon: ScrollText, icon3d: "bills" },
+  { key: "hearings", label: "Hearings", href: "/schedules", icon: CalendarDays, icon3d: "hearings" },
+  { key: "contacts", label: "Contacts", href: "/contacts", icon: Users, icon3d: "people" },
   { key: "members", label: "Members of Congress", href: "/network", icon: Landmark },
   { key: "clients", label: "Your Clients", href: "/onboarding?step=clients", icon: Building2 },
   { key: "power-search", label: "Power Search", href: "/power-search", icon: Zap },
-  { key: "strategy", label: "Strategy Board", href: "/strategy", icon: Target },
-  { key: "research", label: "Research Projects", href: "/matters", icon: FolderOpen },
-  { key: "bill-mapping", label: "Bill Mapping", href: "/bill-mapping", icon: MapPin },
+  { key: "strategy", label: "Strategy Board", href: "/strategy", icon: Target, icon3d: "strategy" },
+  { key: "research", label: "Research Projects", href: "/matters", icon: FolderOpen, icon3d: "research" },
+  { key: "bill-mapping", label: "Bill Mapping", href: "/bill-mapping", icon: MapPin, icon3d: "influence" },
   { key: "portals", label: "Client Portals", href: "/portals", icon: Share2 },
-  { key: "news", label: "News", href: "/news", icon: Newspaper },
-  { key: "press", label: "Press Releases", href: "/press-releases", icon: Megaphone },
-  { key: "markets", label: "Prediction Markets", href: "/predictions", icon: BarChart3 },
+  { key: "news", label: "News", href: "/news", icon: Newspaper, icon3d: "news" },
+  { key: "press", label: "Press Releases", href: "/press-releases", icon: Megaphone, icon3d: "press" },
+  { key: "markets", label: "Prediction Markets", href: "/predictions", icon: BarChart3, icon3d: "markets" },
 ];
 const DEFAULT_SHORTCUTS = ["staffers", "bills", "hearings"];
 const MAX = MAX_SHORTCUTS;
@@ -132,9 +133,13 @@ export function Shortcuts() {
               className="group flex items-center gap-2.5 rounded-lg border bg-card px-3.5 py-3 text-sm font-semibold shadow-sm transition-colors hover:border-primary/40"
               data-testid={`shortcut-${s.key}`}
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-                <s.icon className="h-4 w-4" />
-              </span>
+              {s.icon3d ? (
+                <Icon3D name={s.icon3d} className="h-9 w-9" />
+              ) : (
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                  <s.icon className="h-4 w-4" />
+                </span>
+              )}
               <span className="leading-tight group-hover:text-primary">{s.label}</span>
             </Link>
           ))}
