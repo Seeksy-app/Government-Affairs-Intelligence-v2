@@ -1,11 +1,8 @@
-import { ExternalLink, Eye, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import type { TopicCardContent } from "@shared/schema";
+import { CONCERN_LEVELS } from "@/components/briefs/concern-levels";
 
-export const LEVELS: Record<TopicCardContent["level"], { label: string; icon: typeof Eye; pill: string; bar: string }> = {
-  low: { label: "Low concern", icon: ShieldCheck, pill: "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300", bar: "bg-emerald-500" },
-  watch: { label: "Worth watching", icon: Eye, pill: "bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300", bar: "bg-amber-500" },
-  act: { label: "Act now", icon: ShieldAlert, pill: "bg-[#A53B39] text-white", bar: "bg-[#A53B39]" },
-};
+export const LEVELS: Record<TopicCardContent["level"], (typeof CONCERN_LEVELS)[keyof typeof CONCERN_LEVELS]> = CONCERN_LEVELS;
 
 const hostOf = (u: string) => {
   try {

@@ -186,6 +186,41 @@
     background-image: linear-gradient(135deg, #1A3358 0%, #11213A 100%);
     box-shadow: 0 0 0 1px rgb(255 255 255 / 0.09), 0 12px 28px -12px rgb(0 0 0 / 0.6);
   }
+  /* A white surface inside a navy band (e.g. the "Should I be worried?"
+     field): puts the light tokens back for its children, so inputs, chips
+     and buttons inside read as they do on a normal light card. In dark
+     mode it stays on the dark tokens as a slightly raised navy panel. */
+  html:not(.dark) .ga-light {
+    --button-outline: rgba(0,0,0, .10);
+    --badge-outline: rgba(0,0,0, .05);
+    --opaque-button-border-intensity: -8;
+    --elevate-1: rgba(0,0,0, .03);
+    --elevate-2: rgba(0,0,0, .08);
+    --background: 210 29% 95%;
+    --foreground: 214 51% 16%;
+    --border: 214 23% 88%;
+    --card: 0 0% 100%;
+    --card-foreground: 214 40% 14%;
+    --card-border: 214 23% 88%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 214 40% 14%;
+    --primary: 199 93% 41%;
+    --primary-foreground: 210 40% 98%;
+    --secondary: 214 24% 91%;
+    --secondary-foreground: 214 40% 16%;
+    --muted: 214 24% 92%;
+    --muted-foreground: 216 13% 41%;
+    --accent: 210 30% 94%;
+    --accent-foreground: 214 40% 16%;
+    --input: 214 20% 82%;
+    --ring: 199 93% 41%;
+    color: hsl(var(--foreground));
+    background-color: hsl(var(--card));
+  }
+  html.dark .ga-light {
+    background-color: hsl(217 40% 17%);
+    border-color: rgb(255 255 255 / 0.14);
+  }
   html:not(.dark) .ga-band.dark {
     background-image: none;
     box-shadow: 0 10px 24px -10px rgb(20 37 61 / 0.45), 0 2px 6px -2px rgb(20 37 61 / 0.25);
