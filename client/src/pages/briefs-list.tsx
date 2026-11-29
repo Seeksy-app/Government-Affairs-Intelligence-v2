@@ -15,7 +15,11 @@ import { useMarkSeen } from "@/lib/feeds-seen";
 type Filter = "all" | ConcernLevel;
 const FILTER_ORDER: ConcernLevel[] = ["act", "watch", "low"];
 
-const levelOf = (b: Brief): ConcernLevel | null => b.content?.bottomLine?.level ?? null;
+// A re-run keeps the old content until it finishes, so a "generating" or
+// "failed" answer has no current level: it shows its status and only appears
+// under All.
+const isBusy = (b: Brief) => b.status === "generating" || b.status === "failed";
+const levelOf = (b: Brief): ConcernLevel | null => (isBusy(b) ? null : b.content?.bottomLine?.level ?? null);
 
 // Where an answer stands when it has no bottom line to show yet.
 function StatusPill({ status }: { status: string }) {
@@ -40,10 +44,8 @@ function StatusPill({ status }: { status: string }) {
 }
 
 function QuestionRow({ brief }: { brief: Brief }) {
-  // A re-run keeps the old content until it finishes, so "writing" and
-  // "didn't finish" win over the previous level.
-  const busy = brief.status === "generating" || brief.status === "failed";
-  const level = busy ? null : levelOf(brief);
+  const busy = isBusy(brief);
+  const level = levelOf(brief);
   const meta = level ? CONCERN_LEVELS[level] : null;
   const answer = brief.content?.bottomLine?.answer;
   const LevelIcon = meta?.icon;
