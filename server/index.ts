@@ -220,6 +220,12 @@ app.use((req, res, next) => {
         setTimeout(runBillAlerts, 5 * 60 * 1000);
         setInterval(runBillAlerts, SIX_HOURS);
         log("Bill alert sync scheduled (every 6 hours)");
+
+        // Congressional staff directory (LegiStorm) — weekly refresh at night
+        // U.S. Eastern; logs under [legistorm]. Render only.
+        import("./services/legistorm-scheduler")
+          .then(({ startLegistormScheduler }) => startLegistormScheduler())
+          .catch((err) => console.error("[legistorm] scheduler failed to start:", err));
       }
 
       // Auto-sync House directory if cache is empty

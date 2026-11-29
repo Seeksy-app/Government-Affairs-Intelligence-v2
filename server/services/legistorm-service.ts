@@ -1,6 +1,6 @@
 import { db } from "../db";
 import { legistormStaffers, legistormSyncLog } from "@shared/schema";
-import { eq, ilike, or, and, sql, desc, count } from "drizzle-orm";
+import { eq, ilike, or, and, sql, desc, count, inArray, notInArray } from "drizzle-orm";
 
 const BASE_URL = "https://api.legistorm.com/v2.019.10/congress";
 
@@ -87,6 +87,11 @@ interface LegiStormStaffResponse {
   }>;
   positions: LegiStormPosition[];
 }
+
+// Sync log ids being worked on by THIS process. cleanupStaleSyncs() leaves
+// these alone, so a long sync isn't marked "interrupted" while it is still
+// running (it only checks how long ago the row started).
+const activeSyncIds = new Set<string>();
 
 function getApiKey(): string {
   const key = process.env.LEGISTORM_API_KEY;
@@ -327,6 +332,7 @@ export async function runFullSync(resumeFromPage?: number, existingLogId?: strin
     logId = log.id;
   }
 
+  activeSyncIds.add(logId);
   (async () => {
     try {
       const result = await syncStaffers({
@@ -359,6 +365,8 @@ export async function runFullSync(resumeFromPage?: number, existingLogId?: strin
         })
         .where(eq(legistormSyncLog.id, logId));
       console.error(`Full sync failed:`, error.message);
+    } finally {
+      activeSyncIds.delete(logId);
     }
   })();
 
@@ -413,7 +421,14 @@ export async function resumeInterruptedSync(): Promise<boolean> {
   return false;
 }
 
-export async function runIncrementalSync(): Promise<{ logId: string }> {
+export type IncrementalSyncResult =
+  | { ok: true; processed: number; updatedFrom: string }
+  | { ok: false; error: string };
+
+// Starts an incremental sync (staffers LegiStorm changed since the last
+// completed sync, minus a day of overlap) and returns right away. `done`
+// settles when the sync finishes; it never rejects.
+export async function runIncrementalSync(): Promise<{ logId: string; done: Promise<IncrementalSyncResult> }> {
   const lastSync = await db.select().from(legistormSyncLog)
     .where(eq(legistormSyncLog.status, "completed"))
     .orderBy(desc(legistormSyncLog.completedAt))
@@ -428,11 +443,17 @@ export async function runIncrementalSync(): Promise<{ logId: string }> {
     status: "running",
   }).returning();
 
-  (async () => {
+  activeSyncIds.add(log.id);
+  const done = (async (): Promise<IncrementalSyncResult> => {
     try {
       const result = await syncStaffers({
         updatedFrom,
         updatedTo: new Date().toISOString().split("T")[0],
+        onProgress: async (processed, page) => {
+          await db.update(legistormSyncLog)
+            .set({ recordsProcessed: processed, lastPage: page })
+            .where(eq(legistormSyncLog.id, log.id));
+        },
       });
 
       await db.update(legistormSyncLog)
@@ -444,18 +465,35 @@ export async function runIncrementalSync(): Promise<{ logId: string }> {
           completedAt: new Date(),
         })
         .where(eq(legistormSyncLog.id, log.id));
+      return { ok: true, processed: result.processed, updatedFrom };
     } catch (error: any) {
+      const message = error?.message || "Unknown error";
       await db.update(legistormSyncLog)
         .set({
           status: "failed",
-          errorMessage: error.message || "Unknown error",
+          errorMessage: message,
           completedAt: new Date(),
         })
-        .where(eq(legistormSyncLog.id, log.id));
+        .where(eq(legistormSyncLog.id, log.id))
+        .catch((err) => console.error("[legistorm] could not record failed sync:", err));
+      return { ok: false, error: message };
+    } finally {
+      activeSyncIds.delete(log.id);
     }
   })();
 
-  return { logId: log.id };
+  return { logId: log.id, done };
+}
+
+// True when a sync is in progress, in this process or (per the sync log)
+// anywhere else. Clears stale "running" rows first.
+export async function isSyncRunning(): Promise<boolean> {
+  if (activeSyncIds.size > 0) return true;
+  await cleanupStaleSyncs();
+  const running = await db.select({ id: legistormSyncLog.id }).from(legistormSyncLog)
+    .where(eq(legistormSyncLog.status, "running"))
+    .limit(1);
+  return running.length > 0;
 }
 
 export async function searchLegistormStaffers(query: string, filters?: {
@@ -560,7 +598,8 @@ export async function cleanupStaleSyncs() {
     .where(
       and(
         eq(legistormSyncLog.status, "running"),
-        sql`${legistormSyncLog.startedAt} < ${staleThreshold}`
+        sql`${legistormSyncLog.startedAt} < ${staleThreshold}`,
+        activeSyncIds.size > 0 ? notInArray(legistormSyncLog.id, Array.from(activeSyncIds)) : undefined,
       )
     );
 }
@@ -616,25 +655,40 @@ export async function getSyncStatus() {
   };
 }
 
-export async function markRetiredStaffers(retiredIds: number[]) {
-  if (retiredIds.length === 0) return;
-  for (const id of retiredIds) {
-    await db.update(legistormStaffers)
+// Marks the given LegiStorm ids as no longer current staff. Returns how many
+// rows changed (ids we never stored, or already marked, don't count).
+export async function markRetiredStaffers(retiredIds: number[]): Promise<number> {
+  let changed = 0;
+  const CHUNK = 1000;
+  for (let i = 0; i < retiredIds.length; i += CHUNK) {
+    const chunk = retiredIds.slice(i, i + CHUNK);
+    const rows = await db.update(legistormStaffers)
       .set({ isCurrentStaff: false })
-      .where(eq(legistormStaffers.legistormId, id));
+      .where(and(
+        inArray(legistormStaffers.legistormId, chunk),
+        eq(legistormStaffers.isCurrentStaff, true),
+      ))
+      .returning({ id: legistormStaffers.id });
+    changed += rows.length;
   }
+  return changed;
 }
 
-export async function syncRetiredStaffers() {
+// Asks LegiStorm which staffers have left Congress and marks them as not
+// current. Returns { retired: ids LegiStorm listed, marked: rows we changed },
+// or null if the call failed (already logged).
+export async function syncRetiredStaffers(): Promise<{ retired: number; marked: number } | null> {
   try {
-    const retiredIds: number[] = await apiCall("/staff/retired-ids");
-    if (Array.isArray(retiredIds) && retiredIds.length > 0) {
-      await markRetiredStaffers(retiredIds);
-      return retiredIds.length;
+    const retiredIds: unknown = await apiCall("/staff/retired-ids");
+    if (!Array.isArray(retiredIds)) {
+      console.error("[legistorm] retired-ids: unexpected response shape");
+      return null;
     }
-    return 0;
-  } catch (error) {
-    console.error("Error syncing retired staffers:", error);
-    return 0;
+    const ids = retiredIds.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    const marked = await markRetiredStaffers(ids);
+    return { retired: ids.length, marked };
+  } catch (error: any) {
+    console.error("[legistorm] retired-ids sync failed:", error?.message || error);
+    return null;
   }
 }

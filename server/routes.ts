@@ -7618,7 +7618,8 @@ ${context ? `Context from recent research:\n${context}` : ""}`;
       const superAdmin = await storage.getSuperAdminByUserId(userId);
       if (!superAdmin) return res.status(403).json({ message: "Super admin access required" });
 
-      const { runFullSync } = await import("./services/legistorm-service");
+      const { runFullSync, isSyncRunning } = await import("./services/legistorm-service");
+      if (await isSyncRunning()) return res.status(409).json({ message: "A LegiStorm sync is already running" });
       const result = await runFullSync();
       res.json({ message: "Full sync started", logId: result.logId });
     } catch (error: any) {
@@ -7634,7 +7635,8 @@ ${context ? `Context from recent research:\n${context}` : ""}`;
       const superAdmin = await storage.getSuperAdminByUserId(userId);
       if (!superAdmin) return res.status(403).json({ message: "Super admin access required" });
 
-      const { runIncrementalSync } = await import("./services/legistorm-service");
+      const { runIncrementalSync, isSyncRunning } = await import("./services/legistorm-service");
+      if (await isSyncRunning()) return res.status(409).json({ message: "A LegiStorm sync is already running" });
       const result = await runIncrementalSync();
       res.json({ message: "Incremental sync started", logId: result.logId });
     } catch (error: any) {
