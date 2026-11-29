@@ -32,7 +32,10 @@ const CONGRESS_SESSIONS = [
 import type { TrackedBill, BillChangeHistory, Matter } from "@shared/schema";
 import { US_STATES, isStateBill, trackedBillLabel, jurisdictionName } from "@shared/bill-label";
 import { LegiScanAttribution } from "@/components/legiscan-attribution";
-import { PageHeader, PageShell } from "@/components/page-header";
+import { PageHeader, PageShell, SectionHeader, type HeaderStat } from "@/components/page-header";
+import { EmptyState } from "@/components/empty-state";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { BillStageBar, billStage, ordinal, sessionEnded } from "@/components/bills/bill-stage";
 
 const STATE_OPTIONS = Object.entries(US_STATES).sort((a, b) => a[1].localeCompare(b[1]));
 
@@ -75,7 +78,7 @@ export default function BillTrackingPage() {
   const [stateResults, setStateResults] = useState<StateBillSearchResult[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
 
-  const { data: trackedBills, isLoading } = useQuery<TrackedBill[]>({
+  const { data: trackedBills, isLoading, isError: billsFailed, isFetching: billsFetching, refetch: refetchBills } = useQuery<TrackedBill[]>({
     queryKey: ["/api/tracked-bills"],
   });
 
@@ -119,10 +122,38 @@ export default function BillTrackingPage() {
       if (!q) return true;
       return [trackedBillLabel(bill), bill.title, bill.sponsor, bill.latestAction, bill.policyArea, jurisdictionName(bill), ...(bill.tags ?? [])]
         .some((field) => field?.toLowerCase().includes(q));
-    });
+    })
+      // Most recent movement first; bills with no action date go last.
+      .sort((a, b) => (b.latestActionDate ?? "").localeCompare(a.latestActionDate ?? ""));
   }, [trackedBills, filterText, filterScope, filterTag]);
 
   const isFiltering = !!filterText.trim() || filterScope !== "all" || !!filterTag;
+
+  // Headline numbers, once the bills have loaded.
+  const DAY = 24 * 60 * 60 * 1000;
+  const daysSince = (d: string | null | undefined) => {
+    if (!d) return null;
+    const t = new Date(d.length === 10 ? `${d}T12:00:00` : d).getTime();
+    return isNaN(t) ? null : Math.floor((Date.now() - t) / DAY);
+  };
+  const federalCount = (trackedBills ?? []).filter((b) => !isStateBill(b)).length;
+  const stateCount = (trackedBills ?? []).length - federalCount;
+  const movedRecently = (trackedBills ?? []).filter((b) => {
+    const d = daysSince(b.latestActionDate);
+    return d !== null && d <= 30;
+  }).length;
+  const updateCount = unreadChanges?.length ?? 0;
+  const headerStats: HeaderStat[] | undefined =
+    trackedBills && trackedBills.length > 0
+      ? ([
+          { label: `${trackedBills.length} tracked`, tone: "primary", testId: "stat-tracked" },
+          updateCount > 0 ? { label: `${updateCount} new ${updateCount === 1 ? "update" : "updates"}`, tone: "primary", testId: "stat-updates" } : null,
+          movedRecently > 0 ? { label: `${movedRecently} moved in the last 30 days`, testId: "stat-moved" } : null,
+          { label: [federalCount ? `${federalCount} federal` : null, stateCount ? `${stateCount} state` : null].filter(Boolean).join(" · "), testId: "stat-split" },
+        ] as (HeaderStat | null)[]).filter((x): x is HeaderStat => x !== null)
+      : undefined;
+  const tabCls =
+    "rounded-md px-3 py-1 text-white/75 hover:text-white data-[state=active]:bg-white data-[state=active]:text-[#14253D] data-[state=active]:shadow-sm";
 
   // Already-tracked checks for search results, so they show "Tracking" instead of "Track".
   const isFederalTracked = (r: BillSearchResult) =>
@@ -307,14 +338,9 @@ export default function BillTrackingPage() {
         title="Bills"
         description="Track federal and state legislation and get notified when anything moves."
         className="mb-0"
+        stats={headerStats}
         actions={
           <>
-          {unreadChanges && unreadChanges.length > 0 && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
-              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-              {unreadChanges.length} new update{unreadChanges.length === 1 ? "" : "s"}
-            </span>
-          )}
           <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
             <DialogTrigger asChild>
               <Button data-testid="button-add-bill">
@@ -492,7 +518,23 @@ export default function BillTrackingPage() {
           </Dialog>
           </>
         }
-      />
+      >
+        {trackedBills && trackedBills.length > 0 && federalCount > 0 && stateCount > 0 && (
+          <Tabs value={filterScope} onValueChange={(v) => setFilterScope(v as typeof filterScope)}>
+            <TabsList className="h-auto bg-white/10 p-1" aria-label="Jurisdiction">
+              <TabsTrigger value="all" className={tabCls} data-testid="tab-scope-all">
+                All <span className="ml-1.5 tabular-nums opacity-70">{trackedBills.length}</span>
+              </TabsTrigger>
+              <TabsTrigger value="federal" className={tabCls} data-testid="tab-scope-federal">
+                Federal <span className="ml-1.5 tabular-nums opacity-70">{federalCount}</span>
+              </TabsTrigger>
+              <TabsTrigger value="state" className={tabCls} data-testid="tab-scope-state">
+                State <span className="ml-1.5 tabular-nums opacity-70">{stateCount}</span>
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+        )}
+      </PageHeader>
 
       {/* Unread Changes Alert */}
       {unreadChanges && unreadChanges.length > 0 && (
@@ -526,6 +568,12 @@ export default function BillTrackingPage() {
       {/* Filter bar */}
       {trackedBills && trackedBills.length > 0 && (
         <div className="space-y-3">
+          <SectionHeader
+            className="mb-0"
+            title={filterScope === "federal" ? "Federal bills" : filterScope === "state" ? "State bills" : "Your bills"}
+            count={visibleBills.length}
+            description="Most recent movement first. Open a bill for its full history, notes and alerts."
+          />
           <div className="flex flex-col sm:flex-row gap-2">
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -533,24 +581,9 @@ export default function BillTrackingPage() {
                 value={filterText}
                 onChange={(e) => setFilterText(e.target.value)}
                 placeholder="Filter tracked bills by number, title, sponsor, or tag…"
-                className="pl-9"
+                className="bg-card pl-9 shadow-sm"
                 data-testid="input-filter-bills"
               />
-            </div>
-            <div className="inline-flex rounded-md border p-0.5 self-start" role="tablist" aria-label="Jurisdiction">
-              {(["all", "federal", "state"] as const).map((scope) => (
-                <Button
-                  key={scope}
-                  type="button"
-                  size="sm"
-                  variant={filterScope === scope ? "default" : "ghost"}
-                  onClick={() => setFilterScope(scope)}
-                  role="tab"
-                  aria-selected={filterScope === scope}
-                >
-                  {scope === "all" ? "All" : scope === "federal" ? "Federal" : "State"}
-                </Button>
-              ))}
             </div>
           </div>
           {allTags.length > 0 && (
@@ -573,7 +606,17 @@ export default function BillTrackingPage() {
       )}
 
       {/* Tracked Bills */}
-      {isLoading ? (
+      {billsFailed && !trackedBills ? (
+        <div className="flex flex-col items-center justify-center rounded-xl border bg-card py-12 text-center shadow-sm" data-testid="bills-load-error">
+          <AlertCircle className="h-6 w-6 text-destructive" />
+          <p className="mt-3 text-sm font-semibold">Couldn't load your bills just now</p>
+          <p className="mt-1 text-sm text-muted-foreground">Your tracked bills are safe. This is usually a brief hiccup on our side.</p>
+          <Button size="sm" variant="outline" className="mt-4" onClick={() => refetchBills()} disabled={billsFetching}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${billsFetching ? "animate-spin" : ""}`} />
+            Try again
+          </Button>
+        </div>
+      ) : isLoading ? (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((i) => (
             <Card key={i}>
@@ -592,6 +635,11 @@ export default function BillTrackingPage() {
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {visibleBills.map((bill) => {
               const matterName = bill.matterId ? matters?.find((m) => m.id === bill.matterId)?.name : null;
+              const stage = billStage(bill);
+              const ended = sessionEnded(bill);
+              const age = daysSince(bill.latestActionDate);
+              const fresh = age !== null && age <= 14 && !ended;
+              const quiet = !ended && stage.step < 5 && age !== null && age > 180;
               return (
                 <Card
                   key={bill.id}
@@ -604,7 +652,9 @@ export default function BillTrackingPage() {
                       openBillPanel(bill);
                     }
                   }}
-                  className="hover-elevate cursor-pointer flex flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className={`hover-elevate cursor-pointer flex flex-col overflow-hidden shadow-sm transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    fresh ? "border-t-[3px] border-t-primary" : ""
+                  }`}
                   data-testid={`card-bill-${bill.id}`}
                 >
                   <CardHeader className="pb-2 space-y-2">
@@ -632,6 +682,26 @@ export default function BillTrackingPage() {
                         </Button>
                       </div>
                     </div>
+                    {(fresh || ended || quiet) && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {fresh && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                            <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                            {age === 0 ? "Moved today" : age === 1 ? "Moved yesterday" : `Moved ${age} days ago`}
+                          </span>
+                        )}
+                        {ended && (
+                          <span className="rounded-full border px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                            {ordinal(bill.congress)} Congress · session ended
+                          </span>
+                        )}
+                        {quiet && (
+                          <span className="rounded-full border px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                            Quiet for {age! >= 365 ? `${Math.floor(age! / 365)}+ ${Math.floor(age! / 365) === 1 ? "year" : "years"}` : `${Math.floor(age! / 30)} months`}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <CardTitle className="text-base leading-snug line-clamp-2">{bill.title}</CardTitle>
                     {bill.sponsor && (
                       <p className="text-sm text-muted-foreground line-clamp-1">
@@ -641,6 +711,7 @@ export default function BillTrackingPage() {
                     )}
                   </CardHeader>
                   <CardContent className="mt-auto space-y-3">
+                    <BillStageBar stage={stage} muted={ended} />
                     {bill.latestAction && (
                       <div className="rounded-md bg-muted/60 p-2">
                         <p className="text-xs text-muted-foreground flex items-center gap-1">
@@ -691,21 +762,17 @@ export default function BillTrackingPage() {
           </Card>
         )
       ) : (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-            <div className="w-12 h-12 bg-muted rounded-full flex items-center justify-center mb-4">
-              <Search className="w-6 h-6 text-muted-foreground" />
-            </div>
-            <h3 className="font-medium mb-2">No Bills Being Tracked</h3>
-            <p className="text-muted-foreground text-sm mb-4">
-              Search federal or state bills to track and get notified when they change.
-            </p>
+        <EmptyState
+          icon="bills"
+          title="Track the bills your clients care about"
+          description="Search Congress or any state legislature. We check every few hours and tell you when a bill moves."
+          action={
             <Button onClick={() => setShowAddDialog(true)} data-testid="button-start-tracking">
               <Plus className="w-4 h-4 mr-2" />
-              Track Your First Bill
+              Track your first bill
             </Button>
-          </CardContent>
-        </Card>
+          }
+        />
       )}
 
       {hasStateBills && (
