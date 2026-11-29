@@ -5380,11 +5380,15 @@ ${context ? `Context from recent research:\n${context}` : ""}`;
       const congressParam = parseInt(req.query.congress as string);
       const congress = Number.isFinite(congressParam) && congressParam > 0 ? congressParam : 119;
       const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 40, 1), 50);
-      const search = ((req.query.search as string) || "").trim().toLowerCase();
+      if (req.query.search !== undefined && typeof req.query.search !== "string") {
+        return res.status(400).json({ message: "search must be a single value" });
+      }
+      const search = (req.query.search || "").trim().toLowerCase();
       const fresh = req.query.fresh === "1";
 
       const { getCommitteeMeetings } = await import("./services/committee-meetings");
-      const meetings = await getCommitteeMeetings({ apiKey, chamber, congress, limit, fresh });
+      const { meetings, stale } = await getCommitteeMeetings({ apiKey, chamber, congress, limit, fresh });
+      if (stale) res.setHeader("X-Data-Stale", "1");
 
       const filtered = search
         ? meetings.filter((m) =>

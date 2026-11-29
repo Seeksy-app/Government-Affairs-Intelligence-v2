@@ -11,7 +11,11 @@
 const LIST_LOOKBACK_DAYS = 75;
 const LIST_TTL_MS = 10 * 60 * 1000;
 const DETAIL_TTL_MS = 30 * 60 * 1000;
+const PARTIAL_TTL_MS = 60 * 1000;
 const FRESH_MIN_AGE_MS = 60 * 1000;
+// Fetch details for a few more meetings than we return, so a burst of
+// recently held meetings can't push next week's hearings out of the list.
+const EXTRA_CANDIDATES = 20;
 const DETAIL_CONCURRENCY = 8;
 
 export type CommitteeMeetingSummary = {
@@ -32,14 +36,57 @@ export type CommitteeMeetingSummary = {
   hasTranscript: boolean;
 };
 
-type CacheEntry<T> = { at: number; data: T };
+export type CommitteeMeetingsResult = {
+  meetings: CommitteeMeetingSummary[];
+  /** True when Congress.gov failed and this is the last good copy. */
+  stale: boolean;
+};
+
+type CacheEntry<T> = { at: number; data: T; ttl?: number };
 const listCache = new Map<string, CacheEntry<CommitteeMeetingSummary[]>>();
 const detailCache = new Map<string, CacheEntry<CommitteeMeetingSummary>>();
-const inflight = new Map<string, Promise<CommitteeMeetingSummary[]>>();
+const inflight = new Map<string, Promise<CommitteeMeetingsResult>>();
+
+const etDayParts = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** YYYY-MM-DD in Eastern time, built from parts so the locale pattern can't change it. */
+export function etDayKey(date: Date): string {
+  const parts = etDayParts.formatToParts(date);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+function videoLink(videos: any[]): string | null {
+  const hostOf = (u: unknown) => {
+    if (typeof u !== "string") return null;
+    try {
+      const url = new URL(u);
+      return url.protocol === "https:" ? url.hostname.toLowerCase() : null;
+    } catch {
+      return null;
+    }
+  };
+  const isYouTube = (h: string) => h === "youtu.be" || h === "youtube.com" || h.endsWith(".youtube.com");
+  const isCongress = (h: string) => h === "congress.gov" || h.endsWith(".congress.gov");
+  const yt = videos.find((v) => {
+    const h = hostOf(v?.url);
+    return h && isYouTube(h);
+  });
+  if (yt) return yt.url;
+  const cg = videos.find((v) => {
+    const h = hostOf(v?.url);
+    return h && isCongress(h);
+  });
+  return cg ? cg.url : null;
+}
 
 function summarize(raw: any, chamber: string, congress: number): CommitteeMeetingSummary {
   const videos: any[] = Array.isArray(raw?.videos) ? raw.videos : [];
-  const video = videos.find((v) => typeof v?.url === "string" && /youtube\.com|youtu\.be/.test(v.url));
   const docs =
     (Array.isArray(raw?.meetingDocuments) ? raw.meetingDocuments.length : 0) +
     (Array.isArray(raw?.witnessDocuments) ? raw.witnessDocuments.length : 0);
@@ -65,7 +112,7 @@ function summarize(raw: any, chamber: string, congress: number): CommitteeMeetin
         position: w.position || undefined,
         organization: w.organization || undefined,
       })),
-    videoUrl: video?.url ?? null,
+    videoUrl: videoLink(videos),
     documentCount: docs,
     hasTranscript: Array.isArray(raw?.hearingTranscript) && raw.hearingTranscript.length > 0,
   };
@@ -90,7 +137,7 @@ async function loadMeetings(
   congress: number,
   limit: number,
   fresh: boolean,
-): Promise<CommitteeMeetingSummary[]> {
+): Promise<{ meetings: CommitteeMeetingSummary[]; failures: number }> {
   const since = new Date(Date.now() - LIST_LOOKBACK_DAYS * 86400_000).toISOString().replace(/\.\d{3}Z$/, "Z");
   const listUrl =
     `https://api.congress.gov/v3/committee-meeting/${congress}/${chamber}` +
@@ -103,10 +150,13 @@ async function loadMeetings(
   const newest = ids
     .filter((m) => Number.isFinite(Number(m?.eventId)))
     .sort((a, b) => Number(b.eventId) - Number(a.eventId))
-    .slice(0, limit);
+    .slice(0, limit + EXTRA_CANDIDATES);
 
   const now = Date.now();
-  const detailed = await mapLimit(newest, DETAIL_CONCURRENCY, async (m) => {
+  // null = the detail call failed and we have no earlier copy. Those are left
+  // out (a list record has no meeting date, so it would pose as "date to be
+  // announced") and the list is cached briefly so they get retried.
+  const detailed = await mapLimit(newest, DETAIL_CONCURRENCY, async (m): Promise<CommitteeMeetingSummary | null> => {
     const key = `${congress}:${chamber}:${m.eventId}`;
     const cached = detailCache.get(key);
     // A changed updateDate means Congress.gov edited the meeting (moved,
@@ -118,7 +168,7 @@ async function loadMeetings(
       const r = await fetch(
         `https://api.congress.gov/v3/committee-meeting/${congress}/${chamber}/${m.eventId}?api_key=${apiKey}&format=json`,
       );
-      if (!r.ok) return cached?.data ?? summarize(m, chamber, congress);
+      if (!r.ok) return cached?.data ?? null;
       const body = await r.json();
       const summary = summarize(body?.committeeMeeting ?? m, chamber, congress);
       detailCache.delete(key);
@@ -131,11 +181,29 @@ async function loadMeetings(
       }
       return summary;
     } catch {
-      return cached?.data ?? summarize(m, chamber, congress);
+      return cached?.data ?? null;
     }
   });
 
-  return detailed.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+  const ok = detailed.filter((m): m is CommitteeMeetingSummary => m !== null);
+  const failures = detailed.length - ok.length;
+
+  // Everything from today on (or not yet dated) comes first; recent past
+  // meetings fill the remaining slots, newest first.
+  const today = etDayKey(new Date());
+  const isAhead = (m: CommitteeMeetingSummary) => {
+    if (!m.date) return true;
+    const d = new Date(m.date);
+    return Number.isNaN(d.getTime()) || etDayKey(d) >= today;
+  };
+  const ahead = ok.filter(isAhead).sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
+  const past = ok.filter((m) => !isAhead(m)).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  const picked = [...ahead, ...past].slice(0, limit);
+
+  return {
+    meetings: picked.sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999")),
+    failures,
+  };
 }
 
 /**
@@ -150,25 +218,27 @@ export async function getCommitteeMeetings(opts: {
   congress: number;
   limit: number;
   fresh?: boolean;
-}): Promise<CommitteeMeetingSummary[]> {
+}): Promise<CommitteeMeetingsResult> {
   const { apiKey, chamber, congress, limit } = opts;
   const key = `${congress}:${chamber}:${limit}`;
   const cached = listCache.get(key);
   const age = cached ? Date.now() - cached.at : Infinity;
   const fresh = !!opts.fresh && age > FRESH_MIN_AGE_MS;
-  if (cached && !fresh && age < LIST_TTL_MS) return cached.data;
+  if (cached && !fresh && age < (cached.ttl ?? LIST_TTL_MS)) return { meetings: cached.data, stale: false };
 
   const pending = inflight.get(key);
   if (pending) return pending;
 
   const p = loadMeetings(apiKey, chamber, congress, limit, fresh)
-    .then((data) => {
-      listCache.set(key, { at: Date.now(), data });
-      return data;
+    .then(({ meetings, failures }) => {
+      listCache.set(key, { at: Date.now(), data: meetings, ttl: failures > 0 ? PARTIAL_TTL_MS : LIST_TTL_MS });
+      if (failures > 0) console.warn(`[hearings] ${failures} ${chamber} meeting detail(s) failed; retrying in 1 min`);
+      return { meetings, stale: false };
     })
     .catch((err) => {
-      // Serve the last good copy rather than an error when Congress.gov hiccups.
-      if (cached) return cached.data;
+      // Serve the last good copy rather than an error when Congress.gov
+      // hiccups, flagged so the page can say the refresh didn't work.
+      if (cached) return { meetings: cached.data, stale: true };
       throw err;
     })
     .finally(() => inflight.delete(key));

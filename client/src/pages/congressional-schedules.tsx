@@ -106,13 +106,17 @@ const CHIP =
 // Hearings are scheduled in Washington time; show and group them in Eastern
 // time whatever the reader's own time zone is.
 const ET = "America/New_York";
-const etDayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: ET, year: "numeric", month: "2-digit", day: "2-digit" });
+const etDayFmt = new Intl.DateTimeFormat("en-US", { timeZone: ET, year: "numeric", month: "2-digit", day: "2-digit" });
 const etTimeFmt = new Intl.DateTimeFormat("en-US", { timeZone: ET, hour: "numeric", minute: "2-digit" });
 
 function etDayKey(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : etDayFmt.format(d);
+  if (Number.isNaN(d.getTime())) return null;
+  // Build YYYY-MM-DD from parts so the locale's date pattern can't change it.
+  const parts = etDayFmt.formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
 function etTime(iso: string | null | undefined): string | null {
@@ -131,10 +135,14 @@ function ordinal(n: number): string {
   return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
 }
 
+// House types: Hearing / Markup / Meeting. Senate types: Open|Closed Hearing
+// and Open|Closed Business Meeting, which is where Senate committees vote on
+// bills and nominations, so it sits with markups.
 function typeOf(m: CommitteeMeeting): Exclude<TypeFilter, "all"> {
   const t = (m.type || "").toLowerCase();
   if (t.includes("hearing")) return "hearing";
-  if (t.includes("markup")) return "markup";
+  if (t.includes("markup") || t.includes("business meeting")) return "markup";
+  if (/^(?:\w+\s)?hearings?\b/i.test((m.title || "").trim())) return "hearing";
   return "other";
 }
 
@@ -160,12 +168,19 @@ function sessionStatus(cal: CongressionalCalendar | undefined): string | null {
   return null;
 }
 
-async function fetchMeetings(chamber: Chamber, fresh = false): Promise<CommitteeMeeting[]> {
+const MEETINGS_REFRESH_MS = 10 * 60 * 1000;
+
+async function fetchMeetingsWithStatus(chamber: Chamber, fresh = false): Promise<{ meetings: CommitteeMeeting[]; stale: boolean }> {
   const params = new URLSearchParams({ chamber, limit: "40" });
   if (fresh) params.set("fresh", "1");
   const res = await fetch(`/api/congress/schedule/committee-meetings?${params}`, { credentials: "include" });
   if (!res.ok) throw new Error(`${res.status}: Failed to fetch committee meetings`);
-  return res.json();
+  // X-Data-Stale: Congress.gov failed and the server sent its last good copy.
+  return { meetings: await res.json(), stale: res.headers.get("X-Data-Stale") === "1" };
+}
+
+async function fetchMeetings(chamber: Chamber): Promise<CommitteeMeeting[]> {
+  return (await fetchMeetingsWithStatus(chamber)).meetings;
 }
 
 function readChamber(): Chamber {
@@ -200,10 +215,14 @@ export default function CongressionalSchedules() {
   const meetingsQuery = useQuery<CommitteeMeeting[]>({
     queryKey: meetingsKey,
     queryFn: () => fetchMeetings(chamber),
-    placeholderData: (prev) => prev,
+    // Match the server's 10-minute cache so an open page picks up moved or
+    // canceled hearings. No placeholder across chambers: showing House rows
+    // under a Senate heading (with live share actions) would mislead.
+    staleTime: MEETINGS_REFRESH_MS,
+    refetchInterval: MEETINGS_REFRESH_MS,
+    refetchOnWindowFocus: true,
   });
   const meetings = meetingsQuery.data;
-  const meetingsPending = meetingsQuery.isPlaceholderData && meetingsQuery.isFetching;
 
   const floorQuery = useQuery<FloorActivity[]>({ queryKey: ["/api/congress/schedule/leadership"] });
 
@@ -247,8 +266,11 @@ export default function CongressionalSchedules() {
     try {
       calendarQuery.refetch();
       floorQuery.refetch();
-      const fresh = await fetchMeetings(chamber, true);
+      const { meetings: fresh, stale } = await fetchMeetingsWithStatus(chamber, true);
       queryClient.setQueryData(meetingsKey, fresh);
+      if (stale) {
+        toast({ title: "Congress.gov didn't answer", description: "Showing the last copy we loaded. Try again in a moment." });
+      }
     } catch {
       toast({ title: "Couldn't refresh the schedule", description: "Showing the last copy. Try again in a moment.", variant: "destructive" });
     } finally {
@@ -429,7 +451,7 @@ export default function CongressionalSchedules() {
                   [
                     ["all", "All"],
                     ["hearing", "Hearings"],
-                    ["markup", "Markups"],
+                    ["markup", "Markups & votes"],
                     ["other", "Other"],
                   ] as [TypeFilter, string][]
                 ).map(([id, label]) => (
@@ -511,10 +533,7 @@ export default function CongressionalSchedules() {
               />
             )
           ) : (
-            <div
-              className={`space-y-6 transition-opacity ${meetingsPending ? "opacity-60" : ""}`}
-              aria-busy={meetingsPending || undefined}
-            >
+            <div className="space-y-6">
               <SectionHeader
                 title={`${when === "upcoming" ? "Coming up" : "Recent"} in the ${chamberLabel}`}
                 count={visible.length}
@@ -1014,6 +1033,7 @@ function FloorToday({
 
   const total = feeds.reduce((n, f) => n + (f.items?.length ?? 0), 0);
   const anyFailed = feeds.some((f) => f.error);
+  const known = !!cal;
   const inSession = cal?.currentPeriod?.type === "session";
   const back = cal?.nextPeriod?.type === "session" ? cal.nextPeriod.start : null;
 
@@ -1023,7 +1043,9 @@ function FloorToday({
         icon="hearings"
         title="Nothing on the floor today"
         description={
-          inSession
+          !known
+            ? "Neither chamber has posted floor business yet. It shows up here as the House and Senate take up bills and nominations."
+            : inSession
             ? "The House and Senate post bills and nominations here as they come up. Check back later in the day."
             : `Congress isn't meeting today. Floor business shows up here on days the chambers meet${back ? ` — next on ${format(parseISO(back), "EEEE, MMMM d")}` : ""}.`
         }
