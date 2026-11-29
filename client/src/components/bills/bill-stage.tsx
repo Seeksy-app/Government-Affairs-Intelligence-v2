@@ -35,7 +35,12 @@ export function billStage(bill: Pick<TrackedBill, "status" | "latestAction" | "j
 
   if (/became public law|signed by (the )?president|became private law/.test(action)) return at(5);
   if (/presented to (the )?president|cleared for white house|resolving differences|passed (house|senate) (with|without) amendment.*agreed/.test(action)) return at(4);
-  if (/passed (the )?(house|senate)|agreed to in (the )?(house|senate)|passed\/agreed to/.test(action)) return at(3);
+  // Passed one chamber, including the steps that only follow passage: the
+  // other chamber receiving it, "held at the desk", the reconsider motion.
+  if (
+    /passed (the )?(house|senate)|agreed to in (the )?(house|senate)|passed\/agreed to|on passage passed|received in the (house|senate)|held at the desk|motion to reconsider laid on the table/.test(action)
+  )
+    return at(3);
   if (/referred to|committee|subcommittee|hearings? held|markup|reported by|ordered to be reported/.test(action)) return at(2);
   return at(1);
 }
