@@ -1605,6 +1605,7 @@ export default function StrategyBoardPage() {
   return (
     <PageShell>
       <PageHeader
+        variant="band" icon="strategy"
         eyebrow="Reach"
         title={<span data-testid="text-strategy-page-title">Strategy Board</span>}
         description="Map the path to each office you need to reach and track every engagement from first research to a meeting."

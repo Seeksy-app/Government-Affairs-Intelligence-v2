@@ -1,7 +1,8 @@
 import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
-import { Layers, MessageCircleQuestion } from "lucide-react";
+import { MessageCircleQuestion } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { PageHeader, PageShell } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { LEVELS } from "@/components/cards/card-view";
@@ -16,6 +17,7 @@ export default function CardsPage() {
   return (
     <PageShell>
       <PageHeader
+        variant="band" icon="cards"
         eyebrow="Share"
         title="Topic Cards"
         description="One-screen summaries to share with a client or pull up in a meeting. Make one from any Should I be worried? answer."
@@ -26,11 +28,16 @@ export default function CardsPage() {
         }
       />
       {isLoading ? null : !cards?.length ? (
-        <div className="rounded-xl border border-dashed p-10 text-center">
-          <Layers className="mx-auto h-8 w-8 text-muted-foreground" />
-          <p className="mt-3 font-semibold">No cards yet</p>
-          <p className="mt-1 text-sm text-muted-foreground">Open any answer under Should I be worried? and click Make a card.</p>
-        </div>
+        <EmptyState
+          icon="cards"
+          title="No cards yet"
+          description="Open any answer under Should I be worried? and click Make a card. You get a one-screen summary to text a client or pull up in a meeting."
+          action={
+            <Button asChild>
+              <Link href="/briefs">Go to Should I be worried?</Link>
+            </Button>
+          }
+        />
       ) : (
         <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]" data-testid="cards-grid">
           {cards.map((c) => {

@@ -623,6 +623,7 @@ export default function StaffersPage() {
   return (
     <PageShell className="space-y-6">
       <PageHeader
+        variant="band" icon="people"
         eyebrow="Reach"
         title="Staff Directory"
         description="Find the congressional staffers behind every office and map how their careers connect."

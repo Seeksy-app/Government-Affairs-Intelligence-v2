@@ -472,7 +472,7 @@ export default function MorningBriefPage() {
       <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-10 lg:py-8 xl:px-14 2xl:px-20">
         {/* Today: the Morning Brief is the page; the rail keeps the at-a-glance pieces.
             The greeting sits on a Capitol Navy banner — the page's one splash of color. */}
-        <div className="relative mb-8 overflow-hidden rounded-xl bg-[#14253D] px-6 py-6 text-white shadow-md sm:px-8 dark:bg-[#0F1D31] dark:ring-1 dark:ring-white/10">
+        <div className="ga-band relative mb-8 overflow-hidden rounded-xl px-6 py-6 text-white sm:px-8">
           <div aria-hidden className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-[#078ACB]/25 blur-3xl" />
           <div className="relative flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">

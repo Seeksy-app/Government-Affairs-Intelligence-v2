@@ -12,12 +12,14 @@
   /* "Fresh" light theme (Sep 2026): near-white canvas, white sidebar with
      navy text and a Signal Blue tint for the active item. Dark mode below
      keeps the navy look. */
-  --background: 220 23% 98%;
+  /* Surfaces (Nov 2026 contrast pass): a cool Stone-gray canvas so white
+     cards read as cards, with borders and shadows you can actually see. */
+  --background: 210 29% 95%;
   --foreground: 214 51% 16%;
-  --border: 220 14% 90%;
+  --border: 214 23% 88%;
   --card: 0 0% 100%;
   --card-foreground: 214 40% 14%;
-  --card-border: 220 14% 90%;
+  --card-border: 214 23% 88%;
   --sidebar: 0 0% 100%;
   --sidebar-foreground: 215 25% 27%;
   --sidebar-border: 220 13% 91%;
@@ -31,15 +33,15 @@
   --popover-border: 220 14% 88%;
   --primary: 199 93% 41%;
   --primary-foreground: 210 40% 98%;
-  --secondary: 220 16% 94%;
+  --secondary: 214 24% 91%;
   --secondary-foreground: 214 40% 16%;
-  --muted: 220 14% 95%;
+  --muted: 214 24% 92%;
   --muted-foreground: 216 13% 41%;
-  --accent: 210 30% 96%;
+  --accent: 210 30% 94%;
   --accent-foreground: 214 40% 16%;
   --destructive: 0 84% 40%;
   --destructive-foreground: 0 85% 97%;
-  --input: 220 13% 84%;
+  --input: 214 20% 82%;
   --ring: 199 93% 41%;
   --chart-1: 199 93% 41%;
   --chart-2: 190 80% 40%;
@@ -53,9 +55,9 @@
   --radius: .5rem;
   --shadow-2xs: 0 1px 0 0 rgb(16 24 40 / 0.03);
   --shadow-xs: 0 1px 2px 0 rgb(16 24 40 / 0.05);
-  --shadow-sm: 0 1px 2px 0 rgb(16 24 40 / 0.04), 0 1px 3px 0 rgb(16 24 40 / 0.04);
-  --shadow: 0 1px 3px 0 rgb(16 24 40 / 0.06), 0 1px 2px -1px rgb(16 24 40 / 0.06);
-  --shadow-md: 0 4px 8px -2px rgb(16 24 40 / 0.08), 0 2px 4px -2px rgb(16 24 40 / 0.05);
+  --shadow-sm: 0 1px 2px 0 rgb(20 37 61 / 0.06), 0 2px 6px -1px rgb(20 37 61 / 0.06);
+  --shadow: 0 1px 3px 0 rgb(20 37 61 / 0.08), 0 4px 10px -2px rgb(20 37 61 / 0.06);
+  --shadow-md: 0 6px 14px -4px rgb(20 37 61 / 0.14), 0 2px 4px -2px rgb(20 37 61 / 0.06);
   --shadow-lg: 0 12px 16px -4px rgb(16 24 40 / 0.08), 0 4px 6px -2px rgb(16 24 40 / 0.03);
   --shadow-xl: 0 20px 24px -4px rgb(16 24 40 / 0.08), 0 8px 8px -4px rgb(16 24 40 / 0.03);
   --shadow-2xl: 0 24px 48px -12px rgb(16 24 40 / 0.18);
@@ -97,34 +99,36 @@
   --opaque-button-border-intensity: 9;
   --elevate-1: rgba(255,255,255, .04);
   --elevate-2: rgba(255,255,255, .09);
-  --background: 214 42% 8%;
+  /* Navy canvas with lifted navy cards (was gray cards on a navy canvas of
+     the same darkness, which read as one flat sheet). */
+  --background: 215 50% 9%;
   --foreground: 210 40% 98%;
-  --border: 222 18% 15%;
-  --card: 222 20% 10%;
+  --border: 217 33% 23%;
+  --card: 217 42% 14%;
   --card-foreground: 210 40% 98%;
-  --card-border: 222 18% 13%;
+  --card-border: 217 33% 21%;
   --sidebar: 214 45% 12%;
   --sidebar-foreground: 214 25% 82%;
-  --sidebar-border: 222 18% 16%;
+  --sidebar-border: 217 33% 20%;
   --sidebar-primary: 199 90% 48%;
   --sidebar-primary-foreground: 210 40% 98%;
   --sidebar-accent: 199 55% 18%;
   --sidebar-accent-foreground: 199 90% 78%;
   --sidebar-ring: 199 90% 48%;
-  --popover: 222 20% 14%;
+  --popover: 217 40% 16%;
   --popover-foreground: 210 40% 98%;
-  --popover-border: 222 18% 18%;
+  --popover-border: 217 30% 25%;
   --primary: 199 90% 48%;
   --primary-foreground: 210 40% 98%;
-  --secondary: 222 18% 18%;
+  --secondary: 217 32% 20%;
   --secondary-foreground: 210 40% 98%;
-  --muted: 222 18% 17%;
-  --muted-foreground: 222 15% 65%;
-  --accent: 222 18% 16%;
+  --muted: 217 32% 19%;
+  --muted-foreground: 215 20% 68%;
+  --accent: 217 32% 19%;
   --accent-foreground: 210 40% 98%;
   --destructive: 0 84% 45%;
   --destructive-foreground: 0 85% 97%;
-  --input: 222 18% 25%;
+  --input: 217 28% 28%;
   --ring: 199 90% 48%;
   --chart-1: 222 70% 60%;
   --chart-2: 190 80% 55%;
@@ -167,6 +171,25 @@
   /* Fallback for older browsers */
   --destructive-border: hsl(var(--destructive));
   --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+}
+
+/* The Capitol Navy band: Today's greeting and the work pages' headers
+   (PageHeader variant="band"). In dark mode it lifts above the navy canvas
+   with a brighter gradient and a hairline ring so it never merges with it. */
+@layer components {
+  .ga-band {
+    background-color: #14253D;
+    box-shadow: 0 10px 24px -10px rgb(20 37 61 / 0.45), 0 2px 6px -2px rgb(20 37 61 / 0.25);
+  }
+  .dark .ga-band,
+  .ga-band.dark {
+    background-image: linear-gradient(135deg, #1A3358 0%, #11213A 100%);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.09), 0 12px 28px -12px rgb(0 0 0 / 0.6);
+  }
+  html:not(.dark) .ga-band.dark {
+    background-image: none;
+    box-shadow: 0 10px 24px -10px rgb(20 37 61 / 0.45), 0 2px 6px -2px rgb(20 37 61 / 0.25);
+  }
 }
 
 @layer base {

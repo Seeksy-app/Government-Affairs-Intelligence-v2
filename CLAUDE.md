@@ -277,7 +277,11 @@ mode); favicon.svg/png + government-affairs-logo.svg match it. The V0 landing
 page still has the old typeset GA mark until it's updated there.
 **Site-wide redesign (Sep 2026):** Source Sans 3 is the only font (index.html
 loads just it + JetBrains Mono); every page uses `PageShell` + `PageHeader`
-(client/src/components/page-header.tsx); navigation = icon rail with
+(client/src/components/page-header.tsx; **contrast pass Nov 2026,
+direction C**: work pages pass `variant="band"` + `icon` for a compact navy
+band like Today's, reference pages get the icon on a raised tile, empty
+pages use `<EmptyState>` from components/empty-state.tsx — see BRAND.md);
+navigation = icon rail with
 floating menus (client/src/components/app-nav.tsx — Today | People (incl.
 Client Portals), Strategy, Research | Bills, Hearings | Knowledge). Top bar
 (h-16): News · Press · Markets · Should I be worried? · Cards · Research

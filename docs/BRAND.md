@@ -56,15 +56,36 @@ the live guide wins — re-vendor it here.
 
 ## Interface language
 
-- **App shell ("Fresh", Sep 2026):** light mode uses a near-white canvas,
-  a white sidebar with navy text, and a pale Signal Blue tint for the active
-  item; cards are white with hairline borders. Dark mode keeps the navy
-  shell. Tokens live in `client/src/index.css`.
+- **App shell ("Fresh", Sep 2026; contrast pass Nov 2026):** light mode uses
+  a cool Stone-gray canvas (`#EDF1F5`) so white cards with visible borders
+  and soft navy-tinted shadows read as cards; a white sidebar with navy text
+  and a pale Signal Blue tint for the active item. Dark mode: a deep navy
+  canvas with lifted navy cards (never gray cards on navy). Card vs. canvas
+  must stay clearly apart in both themes (contrast ratio ≥ 1.1). Dialogs,
+  sheets and toasts are `bg-card`, not the canvas. Tokens live in
+  `client/src/index.css`.
 - **Page anatomy:** every page uses `<PageShell>` + `<PageHeader>`
   (`client/src/components/page-header.tsx`): Signal Blue eyebrow naming the
-  sidebar section (Monitor / Brief / Reach / Clients / Workspace), a
+  sidebar section (Monitor / Reach / Legislation / Clients / Settings), a
   650–700 weight title, one plain sentence of description, actions on the
-  right. No decorative icons beside page titles, no serif, no gradient text.
+  right, and optional `stats` chips for the page's headline numbers (never
+  zeros while loading). Two looks (direction C, Andrew, Nov 2026):
+  - **Work pages** use `variant="band"`: a compact Capitol Navy band like
+    Today's, with its 3D icon (`icon=`) at the right. Should I be worried?,
+    News, Press, Markets, Cards, Bills, Staff Directory, Contacts, Members
+    of Congress, Power Search, Strategy, Hearings.
+  - **Reference and account pages** use the default look: title on the
+    canvas, 3D icon on a raised white tile. Sources, Help, Research
+    Projects, Client Portals, Bill Mapping; Settings and Security have no
+    icon. Detail pages (an answer, a staffer) don't take an icon either.
+  - Today's greeting band stays the tallest and the only one with the
+    greeting and weather. No serif, no gradient text.
+- **Section headers and empty states:** `<SectionHeader>` (bold label,
+  count chip, one muted line, actions) for blocks within a page;
+  `<EmptyState>` (`components/empty-state.tsx`) for a page that has loaded
+  and is really empty: 3D icon at 80–96px, a title saying what the page will
+  hold, one line on why it matters, the action, and a faint outline of the
+  filled page. Small "no matches" states for a search or filter stay small.
 - **Navigation (Sep 2026, v5):** top bar = News · Press · Markets ·
   Should I be worried? (icon above label), search, Research assistant.
   Icon rail = Today | People ▸ (Contacts, Staff Directory, Members of
@@ -72,9 +93,12 @@ the live guide wins — re-vendor it here.
   Hearings | Knowledge, with Settings ▸ and the account menu at the bottom.
   "Should I be worried?" items are questions/answers — never call them
   "briefs" in the UI. Source: `app-nav.tsx`, `top-bar-links.tsx`.
-- **Color:** Capitol Navy panels mark the two hero moments — the Today
-  greeting banner and the "Should I be worried?" ask box (white input,
-  Signal Blue button). Everything else stays white/near-white.
+- **Color:** Capitol Navy marks where the work happens: the Today greeting
+  banner (the hero), the "Should I be worried?" ask box (white input, Signal
+  Blue button), and the compact header band on work pages. Navy panels share
+  the `.ga-band` style in `index.css` (solid navy in light mode; a brighter
+  navy gradient with a hairline ring in dark mode so it stands off the
+  canvas). Reference pages, cards and content stay white.
 - **Today (`/dashboard`)** is the home page: the Morning Brief is the page
   body, with a right rail of At a glance, Recent briefs and Prediction
   markets (`components/today/today-rail.tsx`). `/morning-brief` redirects.
@@ -87,13 +111,14 @@ the live guide wins — re-vendor it here.
   tint (`bg-primary/10 text-primary`), never alarm red. Concern levels are
   the one exception: Low (emerald) / Worth watching (amber) / Act now
   (Civic Red).
-- **Empty states:** centered muted circle icon, short bold title, one line
-  of explanation, optional primary action.
 - **Voice in UI:** no "AI-powered"/"AI Chat" labels — name the outcome
   ("Research assistant", "Discover connections").
 - **Radius:** 3–6px — avoid soft, inflated card shapes.
 - **Spacing:** 8px base rhythm, generous section spacing.
-- **Icons:** simple outlined icons at 16, 20, or 24px.
+- **Icons:** simple outlined icons at 16, 20, or 24px inside controls and
+  lists. Glossy 3D icons (`<Icon3D>`, `client/public/icons/3d`) for the big
+  moments: page headers (56–72px), empty states (80–96px), Today's
+  shortcuts, the Strategy tool tabs, and the nav rail and top bar.
 - **Buttons:** primary = Capitol Navy; pathway/action = Signal Blue;
   secondary = navy outline. Primary CTA is "Book a demo".
 - Prioritize hierarchy, useful contrast, and fast scanning over novelty.

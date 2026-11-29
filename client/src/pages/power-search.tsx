@@ -410,6 +410,7 @@ export default function PowerSearchPage() {
     <div className="flex flex-col h-full" data-testid="power-search-page">
       <PageShell className="pb-0 lg:pb-0">
         <PageHeader
+          variant="band" icon="influence"
           eyebrow="Reach"
           title="Power Search"
           description="Find the people and organizations around an issue, then save them as contacts."

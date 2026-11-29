@@ -1551,6 +1551,7 @@ Focus on: Chief of Staff, Legislative Director, Communications Director, Press S
   return (
     <PageShell className="space-y-6">
       <PageHeader
+        variant="band" icon="access"
         eyebrow="Reach"
         title={<span data-testid="text-network-title">Members of Congress</span>}
         description="Find any member by name, state, or party, then reach the staff who run their office."

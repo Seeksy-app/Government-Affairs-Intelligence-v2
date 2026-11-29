@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/empty-state";
 import { PageHeader, PageShell } from "@/components/page-header";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -74,6 +75,7 @@ export default function MattersPage() {
   return (
     <PageShell className="space-y-6">
       <PageHeader
+        icon="research"
         eyebrow="Reach"
         title="Research Projects"
         description="Keep the documents, notes and research for each client issue in one place."
@@ -138,7 +140,19 @@ export default function MattersPage() {
         />
       </div>
 
-      {filteredMatters.length === 0 ? (
+      {matters.length === 0 ? (
+        <EmptyState
+          icon="research"
+          title="Keep each client issue in one place"
+          description="A research project holds the notes, documents and research for one client issue, so the whole team works from the same file."
+          action={
+            <Button onClick={() => setIsCreateOpen(true)} data-testid="button-create-first-matter">
+              <Plus className="mr-2 h-4 w-4" />
+              New project
+            </Button>
+          }
+        />
+      ) : filteredMatters.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-lg border bg-card px-6 py-16 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
             {matters.length > 0 ? (

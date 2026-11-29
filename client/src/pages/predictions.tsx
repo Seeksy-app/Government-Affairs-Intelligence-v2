@@ -399,6 +399,7 @@ export default function PredictionsPage() {
   return (
     <PageShell className="space-y-4">
       <PageHeader
+        variant="band" icon="markets"
         eyebrow="Monitor"
         title="Prediction Markets"
         description="Live odds on elections, Congress, the courts and the economy, from Kalshi and Polymarket."
