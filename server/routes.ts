@@ -10984,15 +10984,21 @@ Format your response with clear headers and bullet points. Be specific and data-
       const agency = agencyParam && (scope === "all" || mySlugs.includes(agencyParam)) ? agencyParam : "";
       const { sql } = await import("drizzle-orm");
       const countRows = await db
-        .select({ slug: governmentPressReleases.departmentSlug, n: sql<number>`count(*)::int` })
+        .select({
+          slug: governmentPressReleases.departmentSlug,
+          n: sql<number>`count(*)::int`,
+          week: sql<number>`(count(*) filter (where ${governmentPressReleases.publishedAt} > now() - interval '7 days'))::int`,
+        })
         .from(governmentPressReleases)
         .where(and(...conditions))
         .groupBy(governmentPressReleases.departmentSlug);
       const counts: Record<string, number> = {};
       let total = 0;
+      let lastWeek = 0;
       for (const r of countRows) {
         counts[r.slug] = Number(r.n);
         total += Number(r.n);
+        lastWeek += Number(r.week);
       }
 
       const releases = await db
@@ -11002,7 +11008,7 @@ Format your response with clear headers and bullet points. Be specific and data-
         .orderBy(desc(governmentPressReleases.publishedAt))
         .limit(q ? 150 : 75);
 
-      res.json({ scope, hasMine, agencies, releases, agency: agency || null, counts, total });
+      res.json({ scope, hasMine, agencies, releases, agency: agency || null, counts, total, lastWeek });
     } catch (err: any) {
       console.error("GET /api/government-press/releases error:", err);
       res.status(500).json({ message: err.message ?? "Failed to fetch press releases" });

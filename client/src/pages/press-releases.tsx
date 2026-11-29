@@ -22,6 +22,8 @@ interface ReleasesResponse {
   /** Stored totals per agency for the same search (not just this page). */
   counts?: Record<string, number>;
   total?: number;
+  /** Releases published in the last 7 days, same scope and search. */
+  lastWeek?: number;
 }
 
 const AGENCY_SHORT: Record<string, string> = {
@@ -150,7 +152,10 @@ export default function PressReleasesPage() {
   const shownTotal = activeAgency === "all" ? total : counts[activeAgency] ?? shown.length;
   const groups = useMemo(() => groupByDay(shown.slice(0, visible)), [shown, visible]);
 
-  const lastWeek = releases.filter((r) => r.publishedAt && Date.now() - new Date(r.publishedAt).getTime() < 7 * DAY_MS).length;
+  const lastWeek =
+    data?.lastWeek ??
+    releases.filter((r) => r.publishedAt && Date.now() - new Date(r.publishedAt).getTime() < 7 * DAY_MS).length;
+  const onScreen = Math.min(visible, shown.length);
   const latest = releases[0]?.publishedAt ? new Date(releases[0].publishedAt) : null;
 
   // Headline numbers once loaded, and only for the unsearched list.
@@ -225,8 +230,8 @@ export default function PressReleasesPage() {
           description={
             q && !pending
               ? `Matching “${q}”`
-              : shownTotal > shown.length && !pending
-                ? `Newest ${shown.length.toLocaleString()} shown.`
+              : shownTotal > onScreen && !pending
+                ? `Newest ${onScreen.toLocaleString()} shown.`
                 : undefined
           }
           actions={
