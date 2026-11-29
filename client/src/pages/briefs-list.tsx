@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -120,6 +120,10 @@ export default function BriefsList() {
   const showFilters = FILTER_ORDER.filter((l) => counts[l] > 0).length > 1;
   // Fall back to "All" if the chosen level empties out or the chips go away.
   const activeFilter: Filter = filter !== "all" && showFilters && counts[filter] > 0 ? filter : "all";
+  // ...and keep it there, so the old choice doesn't snap back when a re-run finishes.
+  useEffect(() => {
+    if (!isLoading && filter !== activeFilter) setFilter(activeFilter);
+  }, [isLoading, filter, activeFilter]);
   const shown = activeFilter === "all" ? briefs ?? [] : (briefs ?? []).filter((b) => levelOf(b) === activeFilter);
 
   return (
