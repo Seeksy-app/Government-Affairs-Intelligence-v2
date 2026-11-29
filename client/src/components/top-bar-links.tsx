@@ -1,6 +1,7 @@
+import { Icon3D, type Icon3DName } from "@/components/icon-3d";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
-import { BarChart3, Layers, Megaphone, MessageCircleQuestion, MessageSquareText, Newspaper, type LucideIcon } from "lucide-react";
+import { BarChart3, Layers, Megaphone, MessageCircleQuestion, Newspaper, type LucideIcon } from "lucide-react";
 import { openAIChat } from "@/components/global-ai-chat";
 import { useAuth } from "@/hooks/use-auth";
 import { useSeenParams, type FeedKey } from "@/lib/feeds-seen";
@@ -11,12 +12,12 @@ import { useSeenParams, type FeedKey } from "@/lib/feeds-seen";
 // from the firm's agencies, answers written. Opening the page clears it.
 type CountKey = FeedKey;
 
-const LINKS: Array<{ title: string; url: string; icon: LucideIcon; testId: string; count?: CountKey; countLabel?: string }> = [
-  { title: "News", url: "/news", icon: Newspaper, testId: "topnav-news", count: "news", countLabel: "new important stories" },
-  { title: "Press", url: "/press-releases", icon: Megaphone, testId: "topnav-press", count: "press", countLabel: "new releases from your agencies" },
-  { title: "Markets", url: "/predictions", icon: BarChart3, testId: "topnav-markets" },
-  { title: "Should I be worried?", url: "/briefs", icon: MessageCircleQuestion, testId: "topnav-worried", count: "questions", countLabel: "new answers" },
-  { title: "Cards", url: "/cards", icon: Layers, testId: "topnav-cards" },
+const LINKS: Array<{ title: string; url: string; icon: LucideIcon; icon3d: Icon3DName; testId: string; count?: CountKey; countLabel?: string }> = [
+  { title: "News", url: "/news", icon: Newspaper, icon3d: "news", testId: "topnav-news", count: "news", countLabel: "new important stories" },
+  { title: "Press", url: "/press-releases", icon: Megaphone, icon3d: "press", testId: "topnav-press", count: "press", countLabel: "new releases from your agencies" },
+  { title: "Markets", url: "/predictions", icon: BarChart3, icon3d: "markets", testId: "topnav-markets" },
+  { title: "Should I be worried?", url: "/briefs", icon: MessageCircleQuestion, icon3d: "worried", testId: "topnav-worried", count: "questions", countLabel: "new answers" },
+  { title: "Cards", url: "/cards", icon: Layers, icon3d: "cards", testId: "topnav-cards" },
 ];
 
 export function TopBarLinks() {
@@ -54,7 +55,7 @@ export function TopBarLinks() {
             }`}
           >
             <span className="relative">
-              <l.icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.1 : 1.75} />
+              <Icon3D name={l.icon3d} className="h-7 w-7" />
               {n > 0 && (
                 <span
                   className="absolute -right-3 -top-2 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#078ACB] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-card"
@@ -74,7 +75,7 @@ export function TopBarLinks() {
         className="flex min-w-[72px] flex-col items-center justify-center gap-1 rounded-lg px-3 py-1 text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/50"
         data-testid="topnav-research-assistant"
       >
-        <MessageSquareText className="h-[22px] w-[22px]" strokeWidth={1.75} />
+        <Icon3D name="assistant" className="h-7 w-7" />
         <span className="whitespace-nowrap text-xs font-medium leading-none">Research assistant</span>
       </button>
     </nav>

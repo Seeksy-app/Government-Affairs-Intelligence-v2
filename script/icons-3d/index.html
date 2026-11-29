@@ -1,0 +1,383 @@
+<!doctype html><meta charset="utf-8"><title>export</title>
+<p class="lede"></p><div id="rail"></div><div id="topbar"><div></div></div><div id="tabs"></div><div id="shorts"></div><div id="grid-main"></div><div id="grid-strategy"></div>
+<style>[hidden]{display:none!important}</style>
+<p>Icon export page. Run <code>await window.__exportIcons(192)</code> in the console (add <code>"capitol"</code> as a second argument for the navy finish).</p>
+<button data-style="3d">3D</button><button data-style="line">Line</button><button data-finish="glossy">Glossy</button><button data-finish="capitol">Capitol navy</button>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  const L = (inner) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + inner + '</svg>';
+  const ICONS = {
+    today:    { name: "Today", desc: "Home and morning brief", line: L('<path d="M15 21v-8a1 1 0 0 0-1-1h-2a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>') },
+    news:     { name: "News", desc: "Ranked stories", line: L('<path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/>') },
+    press:    { name: "Press", desc: "Agency releases", line: L('<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>') },
+    markets:  { name: "Markets", desc: "Prediction odds", line: L('<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>') },
+    worried:  { name: "Should I be worried?", desc: "Calm, cited answers", line: L('<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>') },
+    cards:    { name: "Cards", desc: "Shareable summaries", line: L('<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>') },
+    assistant:{ name: "Research assistant", desc: "Ask anything", line: L('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7"/><path d="M17 12H7"/>') },
+    people:   { name: "People", desc: "Contacts and staff", line: L('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>') },
+    strategy: { name: "Strategy", desc: "Plan the outreach", line: L('<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>') },
+    research: { name: "Research", desc: "Projects by issue", line: L('<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>') },
+    bills:    { name: "Bills", desc: "Tracked legislation", line: L('<path d="M15 12h-5"/><path d="M15 8h-5"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/>') },
+    hearings: { name: "Hearings", desc: "Calendar and schedules", line: L('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/>') },
+    help:     { name: "Help", desc: "Help Center", line: L('<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>') },
+    pipeline: { name: "Pipeline", desc: "Track engagement stages", line: L('<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>') },
+    path:     { name: "Path Finder", desc: "Warm paths", line: L('<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>') },
+    influence:{ name: "Bill Influence", desc: "Who's behind a bill", line: L('<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>') },
+    access:   { name: "Access Map", desc: "Reach a member", line: L('<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>') },
+    grid:     { name: "Power Grid", desc: "Member overview", line: L('<path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/>') }
+  };
+  const MAIN = ["today", "news", "press", "markets", "worried", "cards", "assistant", "people", "strategy", "research", "bills", "hearings", "help"];
+  const STRAT = ["pipeline", "path", "influence", "access", "grid"];
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const targets = {}; Object.keys(ICONS).forEach((k) => (targets[k] = []));
+  const slots = [];
+
+  function slot(key, css) {
+    const wrap = document.createElement("span"); wrap.className = "slot";
+    const c = document.createElement("canvas"); c.width = Math.round(css * dpr); c.height = Math.round(css * dpr); c.style.width = css + "px"; c.style.height = css + "px";
+    const svg = document.createElement("span"); svg.className = "slot-line"; svg.innerHTML = ICONS[key].line; svg.hidden = true;
+    wrap.appendChild(c); wrap.appendChild(svg);
+    targets[key].push(c); slots.push({ wrap, c, svg });
+    return wrap;
+  }
+
+  // Rail
+  const rail = document.getElementById("rail");
+  const railItems = [["today", "Today", true], ["people", "People"], ["strategy", "Strategy"], ["research", "Research"], ["cards", "Cards"], null, ["bills", "Bills"], ["hearings", "Hearings"], null, ["help", "Help"]];
+  railItems.forEach((it) => {
+    if (!it) { const s = document.createElement("div"); s.className = "sep"; rail.appendChild(s); return; }
+    const d = document.createElement("div"); d.className = "ri" + (it[2] ? " on" : "");
+    d.appendChild(slot(it[0], 26)); const t = document.createElement("span"); t.textContent = it[1]; d.appendChild(t); rail.appendChild(d);
+  });
+  // Top bar
+  const top = document.getElementById("topbar"); const search = top.firstElementChild;
+  [["news", "News"], ["press", "Press"], ["markets", "Markets"], ["worried", "Should I be worried?"], ["cards", "Cards"], ["assistant", "Research assistant"]].forEach(([k, t]) => {
+    const d = document.createElement("div"); d.className = "tb"; d.appendChild(slot(k, 24)); const s = document.createElement("span"); s.textContent = t; d.appendChild(s); top.insertBefore(d, search);
+  });
+  // Strategy tabs
+  const tabs = document.getElementById("tabs");
+  STRAT.forEach((k, i) => {
+    const d = document.createElement("div"); d.className = "tab" + (k === "path" ? " on" : "");
+    d.appendChild(slot(k, 46)); const b = document.createElement("b"); b.textContent = ICONS[k].name; d.appendChild(b);
+    const s = document.createElement("span"); s.textContent = ICONS[k].desc; d.appendChild(s); tabs.appendChild(d);
+  });
+  // Shortcuts
+  const shorts = document.getElementById("shorts");
+  [["worried", "Should I be worried?"], ["bills", "Tracked Bills"], ["hearings", "Hearings"], ["people", "Staff Directory"]].forEach(([k, t]) => {
+    const d = document.createElement("div"); d.className = "sc"; d.appendChild(slot(k, 44)); const b = document.createElement("b"); b.textContent = t; d.appendChild(b); shorts.appendChild(d);
+  });
+  // Set grids
+  function fillGrid(id, keys) {
+    const g = document.getElementById(id);
+    keys.forEach((k) => {
+      const d = document.createElement("div"); d.className = "cell";
+      const c = document.createElement("canvas"); c.width = Math.round(128 * dpr); c.height = Math.round(128 * dpr); c.setAttribute("aria-label", "3D icon: " + ICONS[k].name);
+      targets[k].push(c); d.appendChild(c);
+      const b = document.createElement("b"); b.textContent = ICONS[k].name; d.appendChild(b);
+      const s = document.createElement("span"); s.textContent = ICONS[k].desc; d.appendChild(s); g.appendChild(d);
+    });
+  }
+  fillGrid("grid-main", MAIN); fillGrid("grid-strategy", STRAT);
+
+  // Style switch (3D vs line)
+  function setStyle(style) {
+    document.querySelectorAll("[data-style]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.style === style)));
+    slots.forEach(({ wrap, c, svg }) => { c.hidden = style !== "3d"; svg.hidden = style === "3d"; wrap.classList.toggle("line-mode", style !== "3d"); });
+  }
+  document.querySelectorAll("[data-style]").forEach((b) => b.addEventListener("click", () => setStyle(b.dataset.style)));
+
+  if (!window.THREE) { document.querySelector(".lede").insertAdjacentHTML("afterend", '<p class="fallback">The 3D library didn’t load. Reload the page to see the renders.</p>'); setStyle("line"); return; }
+  const T = THREE;
+
+  const FINISHES = {
+    glossy:  { primary: "#078ACB", dark: "#14253D", light: "#F4F3EE", accent: "#A53B39", muted: "#9AA7B6", rough: 0.28, coat: 1.0, coatRough: 0.12, metal: 0.0 },
+    capitol: { primary: "#1B3557", dark: "#0C1828", light: "#DCE6F0", accent: "#078ACB", muted: "#4A5F7E", rough: 0.36, coat: 0.7, coatRough: 0.2, metal: 0.15 }
+  };
+  const ROLES = ["primary", "dark", "light", "accent", "muted"];
+  const M = {}; ROLES.forEach((r) => (M[r] = new T.MeshPhysicalMaterial({ color: 0xffffff })));
+  function applyFinish(name) {
+    const f = FINISHES[name];
+    ROLES.forEach((r) => { const m = M[r]; m.color.set(f[r]).convertSRGBToLinear(); m.roughness = f.rough; m.metalness = f.metal; m.clearcoat = f.coat; m.clearcoatRoughness = f.coatRough; m.needsUpdate = true; });
+  }
+
+  // Geometry helpers
+  function rr(x, y, w, h, r) {
+    const s = new T.Shape(); r = Math.min(r, w / 2, h / 2);
+    s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r);
+    s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r);
+    s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y); return s;
+  }
+  function ext(shape, depth, bevel) {
+    const g = new T.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 5, curveSegments: 20 });
+    g.translate(0, 0, -depth / 2); return g;
+  }
+  function rbox(w, h, d, mat, r) {
+    const b = Math.min(0.06, d / 3, w / 4, h / 4);
+    const m = new T.Mesh(ext(rr(-w / 2 + b, -h / 2 + b, w - 2 * b, h - 2 * b, r == null ? 0.08 : r), Math.max(d - 2 * b, 0.005), b), mat);
+    return m;
+  }
+  function at(m, x, y, z) { m.position.set(x, y, z); return m; }
+  function sph(r, mat) { return new T.Mesh(new T.SphereGeometry(r, 36, 24), mat); }
+  function cyl(rt, rb, h, mat, seg) { return new T.Mesh(new T.CylinderGeometry(rt, rb, h, seg || 40), mat); }
+  function torus(r, t, mat, arc) { return new T.Mesh(new T.TorusGeometry(r, t, 14, 64, arc || Math.PI * 2), mat); }
+  function link(g, a, b, rad, mat) {
+    const dir = new T.Vector3().subVectors(b, a); const len = dir.length();
+    const m = cyl(rad, rad, len, mat, 20); m.position.copy(a).addScaledVector(dir, 0.5);
+    m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir.normalize()); g.add(m); return m;
+  }
+  function bubble(tailRight) {
+    const x = -1.15, y = -0.62, w = 2.3, h = 1.72, r = 0.5; const s = new T.Shape();
+    s.moveTo(x + r, y);
+    if (tailRight) { s.lineTo(x + w - 1.02, y); s.lineTo(x + w - 0.18, y - 0.52); s.lineTo(x + w - 0.55, y); }
+    else { s.lineTo(x + 0.55, y); s.lineTo(x + 0.18, y - 0.52); s.lineTo(x + 1.02, y); }
+    s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r);
+    s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r);
+    s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y); return s;
+  }
+
+  const B = {
+    today() {
+      const g = new T.Group();
+      g.add(new T.Mesh(ext(rr(-0.82, -1.0, 1.64, 1.15, 0.1), 0.9, 0.07), M.light));
+      const roof = new T.Shape(); roof.moveTo(-1.18, 0.02); roof.lineTo(1.18, 0.02); roof.lineTo(0, 1.18); roof.lineTo(-1.18, 0.02);
+      g.add(new T.Mesh(ext(roof, 1.08, 0.08), M.primary));
+      g.add(at(new T.Mesh(new T.BoxGeometry(0.26, 0.5, 0.3), M.dark), 0.58, 0.82, -0.18));
+      g.add(at(new T.Mesh(ext(rr(-0.2, -1.0, 0.4, 0.66, 0.08), 0.08, 0.03), M.dark), 0, 0, 0.53));
+      const w = cyl(0.15, 0.15, 0.08, M.light); w.rotation.x = Math.PI / 2; g.add(at(w, 0, 0.48, 0.62));
+      g.position.y = 0.05; return g;
+    },
+    news() {
+      const g = new T.Group();
+      const back = at(rbox(1.7, 2.1, 0.12, M.muted), 0.2, -0.02, -0.16); back.rotation.z = -0.1; g.add(back);
+      const front = new T.Group(); front.position.set(-0.08, 0.02, 0.04); front.rotation.z = 0.05; g.add(front);
+      front.add(rbox(1.7, 2.1, 0.14, M.light));
+      front.add(at(rbox(1.22, 0.46, 0.06, M.primary), 0, 0.6, 0.1));
+      [[1.22, 0.06], [0.95, -0.2], [1.22, -0.46], [0.8, -0.72]].forEach(([w, y], i) => front.add(at(rbox(w, 0.11, 0.04, i === 0 ? M.dark : M.muted, 0.04), -(1.22 - w) / 2, y, 0.1)));
+      return g;
+    },
+    press() {
+      const g = new T.Group();
+      const horn = cyl(0.78, 0.3, 1.5, M.primary, 48); horn.rotation.z = -Math.PI / 2; g.add(at(horn, 0.25, 0.05, 0));
+      const rim = torus(0.78, 0.075, M.light); rim.rotation.y = Math.PI / 2; g.add(at(rim, 1.0, 0.05, 0));
+      const cap = cyl(0.34, 0.34, 0.34, M.dark); cap.rotation.z = -Math.PI / 2; g.add(at(cap, -0.66, 0.05, 0));
+      const handle = at(rbox(0.24, 0.66, 0.24, M.dark), -0.3, -0.5, 0.05); handle.rotation.z = 0.25; g.add(handle);
+      [0.3, 0.52].forEach((r, i) => { const a = torus(r, 0.045, M.accent, Math.PI * 0.55); a.rotation.z = -Math.PI * 0.275; g.add(at(a, 1.18 + i * 0.02, 0.05, 0.05)); });
+      g.rotation.z = 0.2; g.position.x = -0.12; return g;
+    },
+    markets() {
+      const g = new T.Group();
+      g.add(at(rbox(2.3, 0.18, 1.0, M.light), 0, -0.98, 0));
+      [[-0.68, 0.7, M.muted], [0, 1.2, M.primary], [0.68, 1.75, M.primary]].forEach(([x, h, m]) => g.add(at(rbox(0.46, h, 0.56, m, 0.1), x, -0.89 + h / 2, 0)));
+      const arrow = new T.Group(); arrow.position.set(0.68, 1.1, 0);
+      const tip = cyl(0, 0.2, 0.3, M.accent); arrow.add(tip); g.add(arrow);
+      g.position.y = -0.05; return g;
+    },
+    worried() {
+      const g = new T.Group();
+      g.add(new T.Mesh(ext(bubble(false), 0.5, 0.09), M.primary));
+      const pts = [[-0.34, 0.5], [-0.22, 0.72], [0.02, 0.8], [0.27, 0.71], [0.33, 0.48], [0.16, 0.3], [0.02, 0.18], [0, 0.0]].map(([a, b]) => new T.Vector3(a, b, 0.38));
+      g.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 80, 0.095, 18, false), M.light));
+      g.add(at(sph(0.095, M.light), pts[0].x, pts[0].y, pts[0].z));
+      g.add(at(sph(0.095, M.light), pts[7].x, pts[7].y, pts[7].z));
+      g.add(at(sph(0.12, M.light), 0, -0.25, 0.38));
+      g.position.y = 0.08; return g;
+    },
+    cards() {
+      const g = new T.Group();
+      const c1 = at(rbox(1.5, 1.95, 0.1, M.muted, 0.14), 0.3, 0.08, -0.3); c1.rotation.z = -0.28; g.add(c1);
+      const c2 = at(rbox(1.5, 1.95, 0.1, M.light, 0.14), 0.1, 0.02, -0.1); c2.rotation.z = -0.12; g.add(c2);
+      const f = new T.Group(); f.position.set(-0.15, -0.04, 0.1); f.rotation.z = 0.06; g.add(f);
+      f.add(rbox(1.5, 1.95, 0.12, M.primary, 0.14));
+      f.add(at(rbox(0.9, 0.14, 0.04, M.light, 0.05), -0.12, 0.55, 0.08));
+      f.add(at(rbox(1.1, 0.1, 0.04, M.light, 0.04), -0.02, 0.25, 0.08));
+      f.add(at(rbox(0.8, 0.1, 0.04, M.light, 0.04), -0.17, 0.02, 0.08));
+      const dot = cyl(0.17, 0.17, 0.06, M.light); dot.rotation.x = Math.PI / 2; f.add(at(dot, 0.38, -0.55, 0.08));
+      return g;
+    },
+    assistant() {
+      const g = new T.Group();
+      g.add(new T.Mesh(ext(bubble(true), 0.5, 0.09), M.dark));
+      [-0.46, 0, 0.46].forEach((x, i) => g.add(at(sph(0.15, i === 1 ? M.primary : M.light), x, 0.24, 0.36)));
+      g.position.y = 0.08; return g;
+    },
+    people() {
+      const g = new T.Group();
+      function person(mat, x, y, z, s) {
+        const p = new T.Group(); p.position.set(x, y, z); p.scale.setScalar(s);
+        p.add(at(sph(0.38, mat), 0, 0.5, 0));
+        const body = new T.Mesh(new T.SphereGeometry(0.66, 40, 24, 0, Math.PI * 2, 0, Math.PI / 2), mat); body.scale.y = 0.95; p.add(at(body, 0, -0.75, 0));
+        p.add(at(cyl(0.66, 0.66, 0.02, mat), 0, -0.75, 0));
+        return p;
+      }
+      g.add(person(M.muted, 0.5, 0.12, -0.4, 0.86));
+      g.add(person(M.primary, -0.22, -0.05, 0.15, 1));
+      g.position.y = 0.1; return g;
+    },
+    strategy() {
+      const g = new T.Group();
+      [[1.12, 0.16, M.light], [0.8, 0.2, M.primary], [0.5, 0.24, M.light], [0.22, 0.28, M.accent]].forEach(([r, d, m]) => { const c = cyl(r, r, d, m, 56); c.rotation.x = Math.PI / 2; g.add(c); });
+      const s = new T.Vector3(0.02, 0.02, 0.16); const dir = new T.Vector3(0.55, 0.62, 0.58).normalize(); const e = s.clone().addScaledVector(dir, 1.35);
+      link(g, s, e, 0.05, M.dark);
+      const fl = cyl(0.16, 0.0, 0.34, M.dark, 24); fl.position.copy(e); fl.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir); g.add(fl);
+      g.rotation.y = 0.25; return g;
+    },
+    research() {
+      const g = new T.Group();
+      const bs = new T.Shape(); bs.moveTo(-1.1, -0.85); bs.lineTo(1.1, -0.85); bs.lineTo(1.1, 0.58); bs.lineTo(-0.05, 0.58); bs.lineTo(-0.28, 0.85); bs.lineTo(-1.1, 0.85); bs.lineTo(-1.1, -0.85);
+      g.add(at(new T.Mesh(ext(bs, 0.1, 0.05), M.dark), 0, 0, -0.12));
+      const paper = at(rbox(1.75, 1.3, 0.04, M.light), 0.02, 0.12, 0.0); paper.rotation.z = 0.05; g.add(paper);
+      const front = new T.Group(); front.position.set(0, -0.85, 0.12); front.rotation.x = -0.28; g.add(front);
+      front.add(new T.Mesh(ext(rr(-1.12, 0, 2.24, 1.22, 0.12), 0.1, 0.05), M.primary));
+      return g;
+    },
+    bills() {
+      const g = new T.Group();
+      g.add(rbox(1.5, 1.85, 0.08, M.light, 0.04));
+      [0.98, -0.98].forEach((y) => { const r = cyl(0.17, 0.17, 1.8, M.primary); r.rotation.z = Math.PI / 2; g.add(at(r, 0, y, 0.04));
+        [-0.95, 0.95].forEach((x) => g.add(at(sph(0.13, M.dark), x, y, 0.04))); });
+      [[1.0, 0.5], [0.8, 0.24], [1.0, -0.02], [0.6, -0.28]].forEach(([w, y]) => g.add(at(rbox(w, 0.1, 0.04, M.muted, 0.04), -(1.0 - w) / 2 - 0.05, y, 0.07)));
+      const seal = cyl(0.18, 0.18, 0.07, M.accent); seal.rotation.x = Math.PI / 2; g.add(at(seal, 0.42, -0.58, 0.08));
+      return g;
+    },
+    hearings() {
+      const g = new T.Group();
+      g.add(at(rbox(2.0, 1.9, 0.22, M.light, 0.16), 0, -0.12, 0));
+      g.add(at(rbox(2.0, 0.52, 0.26, M.primary, 0.16), 0, 0.62, 0.01));
+      [-0.5, 0.5].forEach((x) => { const t = torus(0.15, 0.05, M.dark); t.rotation.y = Math.PI / 2; g.add(at(t, x, 0.9, 0.0)); });
+      [[-0.58, 0.0], [0, 0.0], [0.58, 0.0], [-0.58, -0.5], [0, -0.5], [0.58, -0.5]].forEach(([x, y], i) => g.add(at(rbox(0.36, 0.3, 0.06, i === 4 ? M.accent : M.muted, 0.06), x, y, 0.13)));
+      return g;
+    },
+    help() {
+      const g = new T.Group();
+      g.add(at(rbox(1.42, 1.9, 0.1, M.primary, 0.06), 0.02, 0, -0.24));
+      g.add(at(rbox(1.32, 1.8, 0.38, M.light, 0.03), 0.07, 0, 0));
+      g.add(at(rbox(1.42, 1.9, 0.1, M.primary, 0.06), 0.02, 0, 0.24));
+      g.add(at(rbox(0.16, 1.9, 0.58, M.dark, 0.05), -0.68, 0, 0));
+      g.add(at(rbox(0.72, 0.18, 0.04, M.light, 0.05), 0.08, 0.42, 0.3));
+      g.add(at(rbox(0.16, 0.5, 0.03, M.accent, 0.02), 0.38, -1.12, 0.05));
+      g.rotation.y = 0.35; return g;
+    },
+    pipeline() {
+      const g = new T.Group();
+      g.add(rbox(2.3, 1.95, 0.12, M.light, 0.16));
+      const cols = [[-0.72, 3, M.muted], [0, 2, M.primary], [0.72, 1, M.dark]];
+      cols.forEach(([x, n, m]) => { for (let i = 0; i < n; i++) g.add(at(rbox(0.58, 0.38, 0.12, m, 0.08), x, 0.58 - i * 0.48, 0.12)); });
+      return g;
+    },
+    path() {
+      const g = new T.Group();
+      const P = { you: new T.Vector3(-0.95, -0.62, 0.2), contact: new T.Vector3(-0.05, 0.08, -0.05), target: new T.Vector3(0.92, 0.72, 0.15), other: new T.Vector3(0.62, -0.72, -0.3) };
+      link(g, P.you, P.contact, 0.085, M.primary); link(g, P.contact, P.target, 0.085, M.primary); link(g, P.contact, P.other, 0.05, M.muted);
+      g.add(at(sph(0.27, M.dark), P.you.x, P.you.y, P.you.z));
+      g.add(at(sph(0.25, M.primary), P.contact.x, P.contact.y, P.contact.z));
+      g.add(at(sph(0.2, M.muted), P.other.x, P.other.y, P.other.z));
+      g.add(at(sph(0.3, M.accent), P.target.x, P.target.y, P.target.z));
+      g.add(at(torus(0.47, 0.045, M.accent), P.target.x, P.target.y, P.target.z));
+      return g;
+    },
+    influence() {
+      const g = new T.Group();
+      g.add(at(rbox(1.45, 1.9, 0.12, M.light, 0.08), -0.3, 0.05, -0.05));
+      [[1.0, 0.6], [0.8, 0.34], [1.0, 0.08]].forEach(([w, y]) => g.add(at(rbox(w, 0.1, 0.04, M.muted, 0.04), -0.3 - (1.0 - w) / 2, y, 0.05)));
+      const c = new T.Vector3(0.5, -0.42, 0.22);
+      [0.34, 0.6, 0.86].forEach((r) => g.add(at(torus(r, 0.04, M.primary), c.x, c.y, c.z)));
+      g.add(at(sph(0.17, M.accent), c.x, c.y, c.z));
+      return g;
+    },
+    access() {
+      const g = new T.Group();
+      g.add(at(cyl(0.72, 0.72, 0.08, M.light, 56), 0, -0.98, 0));
+      const ring = torus(0.5, 0.04, M.accent); ring.rotation.x = Math.PI / 2; g.add(at(ring, 0, -0.93, 0));
+      g.add(at(sph(0.6, M.primary), 0, 0.4, 0));
+      const cone = cyl(0.52, 0.0, 1.05, M.primary, 48); g.add(at(cone, 0, -0.3, 0));
+      g.add(at(sph(0.24, M.light), 0, 0.42, 0.45));
+      return g;
+    },
+    grid() {
+      const g = new T.Group();
+      g.add(at(rbox(2.15, 0.14, 2.15, M.light, 0.16), 0, -0.6, 0));
+      const H = [[0.4, 0.9, 0.6], [1.25, 0.7, 1.0], [0.5, 1.6, 0.8]];
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+        const h = H[r][c]; const m = h >= 1.6 ? M.accent : (h >= 0.9 ? M.primary : M.muted);
+        g.add(at(rbox(0.5, h, 0.5, m, 0.08), (c - 1) * 0.66, -0.53 + h / 2, (r - 1) * 0.66));
+      }
+      g.position.y = -0.05; return g;
+    }
+  };
+
+  // One renderer draws every icon in turn and copies each frame into that icon's canvases.
+  const off = document.createElement("canvas");
+  let renderer;
+  try { renderer = new T.WebGLRenderer({ canvas: off, antialias: true, alpha: true }); }
+  catch (e) { document.querySelector(".lede").insertAdjacentHTML("afterend", '<p class="fallback">This browser can’t draw 3D (WebGL is off). Showing line icons.</p>'); setStyle("line"); return; }
+  renderer.setPixelRatio(1); renderer.setSize(320, 320, false);
+  renderer.outputEncoding = T.sRGBEncoding; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.95;
+  const scene = new T.Scene();
+  const cam = new T.PerspectiveCamera(30, 1, 0.1, 50); cam.position.set(0, 0.35, 6.2); cam.lookAt(0, 0, 0);
+  scene.add(new T.HemisphereLight(0xffffff, 0x8a9bb0, 0.85));
+  const k1 = new T.DirectionalLight(0xffffff, 1.55); k1.position.set(3, 4.5, 5); scene.add(k1);
+  const rim = new T.DirectionalLight(0xa8dcff, 0.9); rim.position.set(-4, 2, -3); scene.add(rim);
+  const fill = new T.DirectionalLight(0xfff1e0, 0.35); fill.position.set(-3, -2, 4); scene.add(fill);
+
+  const objs = {};
+  Object.keys(B).forEach((k, i) => {
+    const holder = new T.Group(); holder.add(B[k]());
+    holder.rotation.x = k === "grid" ? 0.5 : 0.12; holder.visible = false; scene.add(holder);
+    objs[k] = { holder, phase: i * 1.3 };
+  });
+
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let last = 0;
+  function draw(t) {
+    Object.keys(objs).forEach((k) => {
+      const o = objs[k];
+      o.holder.visible = true;
+      o.holder.rotation.y = reduce ? -0.38 : -0.38 + Math.sin(t / 1700 + o.phase) * 0.3;
+      renderer.render(scene, cam);
+      targets[k].forEach((c) => { if (c.hidden) return; const ctx = c.getContext("2d"); ctx.clearRect(0, 0, c.width, c.height); ctx.drawImage(off, 0, 0, c.width, c.height); });
+      o.holder.visible = false;
+    });
+  }
+  function loop(t) { if (t - last > 33) { draw(t); last = t; } requestAnimationFrame(loop); }
+
+  function setFinish(name) {
+    applyFinish(name);
+    document.querySelectorAll("[data-finish]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.finish === name)));
+    draw(performance.now());
+  }
+  document.querySelectorAll("[data-finish]").forEach((b) => b.addEventListener("click", () => setFinish(b.dataset.finish)));
+  document.querySelectorAll("[data-style]").forEach((b) => b.addEventListener("click", () => draw(performance.now())));
+  setFinish("glossy");
+  if (!reduce) requestAnimationFrame(loop);
+
+  window.__exportIcons = async function (size, finish) {
+    if (finish) setFinish(finish);
+    const big = size * 2; renderer.setSize(big, big, false);
+    const tmp = document.createElement("canvas"); tmp.width = big; tmp.height = big; const tctx = tmp.getContext("2d");
+    const out = document.createElement("canvas"); out.width = size; out.height = size; const octx = out.getContext("2d");
+    const done = [];
+    for (const k of Object.keys(objs)) {
+      Object.values(objs).forEach((o) => (o.holder.visible = false));
+      const o = objs[k]; o.holder.visible = true; o.holder.rotation.y = -0.38;
+      renderer.render(scene, cam);
+      tctx.clearRect(0, 0, big, big); tctx.drawImage(off, 0, 0);
+      o.holder.visible = false;
+      // Trim to the visible pixels, then fit into a square with 4% padding.
+      const px = tctx.getImageData(0, 0, big, big).data;
+      let x0 = big, y0 = big, x1 = 0, y1 = 0;
+      for (let y = 0; y < big; y++) for (let x = 0; x < big; x++) if (px[(y * big + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      const w = x1 - x0 + 1, h = y1 - y0 + 1, pad = size * 0.04, fit = (size - 2 * pad) / Math.max(w, h);
+      octx.clearRect(0, 0, size, size); octx.imageSmoothingEnabled = true; octx.imageSmoothingQuality = "high";
+      octx.drawImage(tmp, x0, y0, w, h, (size - w * fit) / 2, (size - h * fit) / 2, w * fit, h * fit);
+      const data = out.toDataURL("image/webp", 0.92);
+      const r = await fetch("/save?name=" + k, { method: "POST", body: data });
+      done.push(k + ":" + r.status + ":" + Math.round(data.length * 0.75 / 1024) + "KB");
+    }
+    renderer.setSize(320, 320, false);
+    return done.join(" ");
+  };
+})();
+</script>
