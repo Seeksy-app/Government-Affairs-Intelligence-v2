@@ -36,7 +36,7 @@ import { CongressAPI, formatBillId, parseBillId, lookupMemberPortrait } from "./
 import { kalshiApi } from "./services/kalshi-api";
 import { syncAccountPosts, syncAllClientAccounts } from "./services/social-tracker";
 import { z } from "zod";
-import { clientIp, loginBlocked, recordLoginFailure, recordLoginSuccess, resetBlocked } from "./services/sign-in-guard";
+import { beginLogin, clientIp, recordLoginSuccess, resetBlocked } from "./services/sign-in-guard";
 import { sendEmail, sendDailyBrief, sendResearchUpdate, sendPasswordResetEmail, renderBrandedEmail, escapeHtml, appBaseUrl } from "./services/email-service";
 import { isStateBill, US_STATES, LEGISCAN_ATTRIBUTION, trackedBillLabel, jurisdictionName, trackedBillUrl, normalizeTag } from "@shared/bill-label";
 
@@ -603,7 +603,7 @@ export async function registerRoutes(
 
       // Too many wrong passwords lately (for this email or from this network)?
       const ip = clientIp(req);
-      const blocked = loginBlocked(email, ip);
+      const blocked = beginLogin(email, ip);
       if (blocked) {
         res.setHeader("Retry-After", String(blocked.retryAfterSec));
         return res.status(429).json({ message: blocked.message });
@@ -612,7 +612,6 @@ export async function registerRoutes(
       // Find user by email
       const user = await authStorage.getUserByEmail(email);
       if (!user) {
-        recordLoginFailure(email, ip);
         return res.status(401).json({ message: "Invalid email or password" });
       }
 
@@ -624,10 +623,9 @@ export async function registerRoutes(
       // Verify password
       const isMatch = await bcrypt.compare(password, user.passwordHash);
       if (!isMatch) {
-        recordLoginFailure(email, ip);
         return res.status(401).json({ message: "Invalid email or password" });
       }
-      recordLoginSuccess(email);
+      recordLoginSuccess(email, ip);
 
       // Set up the session
       const sessionUser = {

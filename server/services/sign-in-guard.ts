@@ -37,6 +37,12 @@ class Counter {
     this.buckets.delete(key);
   }
 
+  /** Takes back one hit (never below zero). */
+  refund(key: string, now = Date.now()) {
+    const b = this.buckets.get(key);
+    if (b && b.resetAt > now && b.count > 0) b.count -= 1;
+  }
+
   sweep(now = Date.now()) {
     this.buckets.forEach((b, k) => {
       if (b.resetAt <= now) this.buckets.delete(k);
@@ -70,24 +76,33 @@ export interface Blocked {
   message: string;
 }
 
-export function loginBlocked(email: string, ip: string): Blocked | null {
-  const ms = Math.max(loginByEmail.blockedFor(norm(email)), loginByIp.blockedFor(ip));
-  if (!ms) return null;
-  const m = minutes(ms);
-  return {
-    retryAfterSec: Math.ceil(ms / 1000),
-    message: `Too many sign-in attempts. Wait ${m} minute${m === 1 ? "" : "s"} and try again, or use "Forgot password" to reset it.`,
-  };
-}
-
-export function recordLoginFailure(email: string, ip: string) {
-  loginByEmail.hit(norm(email));
+/**
+ * Checks and counts one sign-in attempt in a single synchronous step, before
+ * any database or bcrypt work, so a burst of parallel requests can't all slip
+ * past the check. Every attempt counts against the email and the network
+ * address until the password proves correct; then recordLoginSuccess refunds
+ * it (the email's count is cleared, the address gets this attempt back). The
+ * address count therefore ends up counting wrong passwords and unknown emails.
+ */
+export function beginLogin(email: string, ip: string): Blocked | null {
+  const key = norm(email);
+  const ms = Math.max(loginByEmail.blockedFor(key), loginByIp.blockedFor(ip));
+  if (ms) {
+    const m = minutes(ms);
+    return {
+      retryAfterSec: Math.ceil(ms / 1000),
+      message: `Too many sign-in attempts. Wait ${m} minute${m === 1 ? "" : "s"} and try again, or use "Forgot password" to reset it.`,
+    };
+  }
+  loginByEmail.hit(key);
   loginByIp.hit(ip);
+  return null;
 }
 
-/** A correct password clears that email's count (the network address keeps its own). */
-export function recordLoginSuccess(email: string) {
+/** A correct password clears that email's count and gives the address this attempt back. */
+export function recordLoginSuccess(email: string, ip: string) {
   loginByEmail.clear(norm(email));
+  loginByIp.refund(ip);
 }
 
 /** Checks and counts one reset request. */
