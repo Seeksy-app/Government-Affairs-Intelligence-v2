@@ -1,23 +1,40 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/queryClient";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { formatDistanceToNowStrict } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  Search, RefreshCw, Clock, Plus, Activity, SlidersHorizontal, ArrowUpDown,
-  TrendingUp, Landmark, DollarSign, Globe, User, Vote, Scale, MapPin,
-  BarChart3, Trophy, Zap, Cloud, Beaker, Film, Heart, Star, Settings2, Check
+  AlertTriangle,
+  Beaker,
+  Cloud,
+  DollarSign,
+  ExternalLink,
+  Film,
+  Globe,
+  Heart,
+  Landmark,
+  RefreshCw,
+  Search,
+  Star,
+  TrendingUp,
+  Trophy,
+  X,
+  type LucideIcon,
 } from "lucide-react";
+import { apiRequest } from "@/lib/queryClient";
 import { formatVolume } from "@/lib/kalshi-visuals";
-import { PageHeader, PageShell } from "@/components/page-header";
+import { PageHeader, PageShell, SectionHeader, type HeaderStat } from "@/components/page-header";
+import { EmptyState } from "@/components/empty-state";
 
-interface KalshiMarket {
+// ---------------------------------------------------------------------------
+// Data
+// ---------------------------------------------------------------------------
+
+interface Market {
   ticker: string;
   event_ticker: string;
   title: string;
@@ -25,15 +42,37 @@ interface KalshiMarket {
   yes_price: number;
   no_price: number;
   volume: number;
+  volume_24h?: number;
   open_interest: number;
   status: string;
   close_time: string;
-  result?: string;
   category?: string;
   image_url?: string | null;
+  /** The event's question, shared by all its outcomes. */
+  event_title?: string;
+  /** This market's answer within its event, e.g. a candidate. */
+  outcome?: string;
   /** Set on Polymarket markets (normalized to this shape by the server). */
   source?: "polymarket";
   url?: string;
+}
+
+/** One question ("Who will be the next Speaker?") and its answers. */
+interface MarketEvent {
+  key: string;
+  title: string;
+  image: string | null;
+  /** Likeliest first. */
+  outcomes: Market[];
+  /** True when the event is a single Yes/No question. */
+  binary: boolean;
+  volume: number;
+  volume24h: number;
+  /** Earliest close among its outcomes, as a timestamp (NaN when unknown). */
+  closesAt: number;
+  url: string;
+  /** Rank in the source's own activity order (its most-traded first). */
+  rank: number;
 }
 
 type MarketSource = "kalshi" | "polymarket";
@@ -41,756 +80,810 @@ const SOURCES: { value: MarketSource; label: string }[] = [
   { value: "kalshi", label: "Kalshi" },
   { value: "polymarket", label: "Polymarket" },
 ];
+const SOURCE_LABEL: Record<MarketSource, string> = { kalshi: "Kalshi", polymarket: "Polymarket" };
 const STORAGE_KEY_SOURCE = "predictions_source";
+const STORAGE_KEY_DEFAULT_CATEGORY = "predictions_default_category";
 
 interface MarketCategory {
   id: string;
   label: string;
-  icon: typeof Landmark;
+  icon: LucideIcon;
   apiCategory: string;
 }
 
 const MARKET_CATEGORIES: MarketCategory[] = [
   { id: "politics", label: "Politics", icon: Landmark, apiCategory: "Politics" },
-  { id: "sports", label: "Sports", icon: Trophy, apiCategory: "Sports" },
   { id: "economics", label: "Economics", icon: DollarSign, apiCategory: "Economics" },
   { id: "financials", label: "Financials", icon: TrendingUp, apiCategory: "Financials" },
+  { id: "world", label: "World", icon: Globe, apiCategory: "World" },
+  { id: "health", label: "Health", icon: Heart, apiCategory: "Health" },
   { id: "climate", label: "Climate & Weather", icon: Cloud, apiCategory: "Climate and Weather" },
   { id: "tech", label: "Tech & Science", icon: Beaker, apiCategory: "Tech" },
   { id: "culture", label: "Culture", icon: Film, apiCategory: "Culture" },
-  { id: "health", label: "Health", icon: Heart, apiCategory: "Health" },
-  { id: "world", label: "World", icon: Globe, apiCategory: "World" },
+  { id: "sports", label: "Sports", icon: Trophy, apiCategory: "Sports" },
 ];
 
-const STORAGE_KEY_DEFAULT_CATEGORY = "predictions_default_category";
-
-type PoliticsSubFilter = "all" | "us-elections" | "primaries" | "trump" | "foreign" | "international" | "house" | "congress" | "scotus" | "local" | "recurring";
-type SortOption = "volume" | "newest" | "closing-soon" | "probability";
-
-const POLITICS_SUB_FILTERS: { value: PoliticsSubFilter; label: string }[] = [
+// Politics topics, matched as whole words against the question and answer.
+type Topic = "all" | "congress" | "white-house" | "courts" | "elections" | "states" | "world";
+const TOPICS: { value: Topic; label: string; words?: RegExp }[] = [
   { value: "all", label: "All" },
-  { value: "us-elections", label: "US Elections" },
-  { value: "primaries", label: "Primaries" },
-  { value: "trump", label: "Trump" },
-  { value: "foreign", label: "Foreign Elections" },
-  { value: "international", label: "International" },
-  { value: "house", label: "House" },
-  { value: "congress", label: "Congress" },
-  { value: "scotus", label: "SCOTUS & courts" },
-  { value: "local", label: "Local" },
-  { value: "recurring", label: "Recurring" },
+  {
+    value: "congress",
+    label: "Congress",
+    words: /\b(congress|senate|senators?|house|speaker|representatives?|bills?|acts?|shutdown|filibuster|debt ceiling|appropriations?|impeach\w*|majority leader)\b/i,
+  },
+  {
+    value: "white-house",
+    label: "White House",
+    words: /\b(trump|vance|president|presidential|white house|cabinet|secretary|executive orders?|pardons?|tariffs?|fed chair|nominat\w+|confirm\w*)\b/i,
+  },
+  {
+    value: "courts",
+    label: "Courts",
+    words: /\b(supreme court|scotus|courts?|justices?|judges?|rulings?|indict\w*|lawsuits?)\b/i,
+  },
+  {
+    value: "elections",
+    label: "Elections",
+    words: /\b(elections?|primary|primaries|nominee|midterms?|democrats?|democratic|republicans?|gop|seats?|202[6-9]|2030)\b/i,
+  },
+  {
+    value: "states",
+    label: "States & local",
+    words: /\b(governors?|mayors?|state|legislature|ballot measures?|city|county|attorney general)\b/i,
+  },
+  {
+    value: "world",
+    label: "World",
+    words: /\b(prime minister|chancellor|parliament|uk|britain|france|french|germany|canada|mexico|brazil|japan|india|china|russia|ukraine|israel|iran|gaza|nato|ceasefire|war)\b/i,
+  },
 ];
 
+type SortOption = "traded" | "today" | "closing" | "close-call";
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
-  { value: "volume", label: "Volume (High to Low)" },
-  { value: "newest", label: "Newest First" },
-  { value: "closing-soon", label: "Closing Soon" },
-  { value: "probability", label: "Highest Probability" },
+  { value: "traded", label: "Most traded" },
+  { value: "today", label: "Most active today" },
+  { value: "closing", label: "Closing soonest" },
+  { value: "close-call", label: "Closest calls" },
 ];
 
-const REFRESH_INTERVAL = 20 * 60 * 1000;
-const INITIAL_DISPLAY_COUNT = 20;
+const REFRESH_MS = 5 * 60 * 1000;
+const PAGE_SIZE = 24;
+const OUTCOMES_ON_CARD = 4;
 
-function getSavedDefaultCategory(): string {
+const BAND_TAB =
+  "gap-1.5 rounded-md px-3 py-1 text-white/75 hover:text-white data-[state=active]:bg-white data-[state=active]:text-[#14253D] data-[state=active]:shadow-sm";
+const BAND_FILTER =
+  "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm font-medium text-white/75 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 aria-pressed:bg-white aria-pressed:text-[#14253D] aria-pressed:shadow-sm";
+const CHIP =
+  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-sm font-medium text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm";
+
+function readStored(key: string): string | null {
   try {
-    return localStorage.getItem(STORAGE_KEY_DEFAULT_CATEGORY) || "politics";
+    return localStorage.getItem(key);
   } catch {
-    return "politics";
+    return null;
+  }
+}
+function writeStored(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* private mode */
   }
 }
 
-function saveDefaultCategory(categoryId: string) {
-  try {
-    localStorage.setItem(STORAGE_KEY_DEFAULT_CATEGORY, categoryId);
-  } catch {}
+function savedCategory(): string {
+  const id = readStored(STORAGE_KEY_DEFAULT_CATEGORY);
+  return MARKET_CATEGORIES.some((c) => c.id === id) ? (id as string) : "politics";
 }
 
-export default function PredictionsPage() {
-  const [activeCategory, setActiveCategory] = useState(getSavedDefaultCategory);
-  const [source, setSource] = useState<MarketSource>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEY_SOURCE) === "polymarket" ? "polymarket" : "kalshi";
-    } catch {
-      return "kalshi";
+/**
+ * Polymarket reports dollars; Kalshi reports contracts traded (each pays $1
+ * if right), so its volume is a count, not a dollar figure.
+ */
+function fmtVolume(n: number, source: MarketSource): string {
+  if (source === "polymarket") return formatVolume(n);
+  const v = n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n.toLocaleString();
+  return `${v} contracts`;
+}
+
+/** "72%", with the extremes said plainly instead of as 0% / 100%. */
+function pct(n: number): string {
+  if (n <= 0) return "<1%";
+  if (n >= 100) return ">99%";
+  return `${n}%`;
+}
+
+/** The answer's own label within its event. */
+function outcomeLabel(m: Market): string {
+  if (m.outcome) return m.outcome;
+  if (m.subtitle) return m.subtitle;
+  return m.title;
+}
+
+function eventUrl(m: Market): string {
+  return m.url ?? `https://kalshi.com/markets/${encodeURIComponent(m.event_ticker)}`;
+}
+
+/** Group a source's markets into questions, keeping the source's own order. */
+function groupEvents(markets: Market[]): MarketEvent[] {
+  const byKey = new Map<string, MarketEvent>();
+  markets.forEach((m, i) => {
+    const key = m.event_ticker || m.ticker;
+    let ev = byKey.get(key);
+    if (!ev) {
+      ev = {
+        key,
+        title: m.event_title || m.title,
+        image: m.image_url ?? null,
+        outcomes: [],
+        binary: true,
+        volume: 0,
+        volume24h: 0,
+        closesAt: NaN,
+        url: eventUrl(m),
+        rank: i,
+      };
+      byKey.set(key, ev);
     }
+    ev.outcomes.push(m);
+    ev.volume += m.volume || 0;
+    ev.volume24h += m.volume_24h || 0;
+    const t = new Date(m.close_time).getTime();
+    if (Number.isFinite(t) && !(t >= ev.closesAt)) ev.closesAt = t;
+    if (!ev.image && m.image_url) ev.image = m.image_url;
   });
-  const pickSource = (s: MarketSource) => {
-    setSource(s);
-    setDisplayCount(INITIAL_DISPLAY_COUNT);
-    try {
-      localStorage.setItem(STORAGE_KEY_SOURCE, s);
-    } catch {}
+  const events = Array.from(byKey.values());
+  for (const ev of events) {
+    ev.outcomes.sort((a, b) => b.yes_price - a.yes_price);
+    // A question with a single market shows its odds big; its answer label
+    // ("Before 2027") becomes a line under the question.
+    ev.binary = ev.outcomes.length === 1;
+    if (ev.outcomes.length === 1 && !ev.outcomes[0].event_title) ev.title = ev.outcomes[0].title;
+  }
+  return events;
+}
+
+/** How close the leading answer is to being contested (0 = dead heat). */
+function closeness(ev: MarketEvent): number {
+  const [a, b] = ev.outcomes;
+  if (ev.binary || !b) return Math.abs((a?.yes_price ?? 50) - 50) * 2;
+  return Math.abs(a.yes_price - b.yes_price);
+}
+
+function sortEvents(events: MarketEvent[], sort: SortOption, now: number): MarketEvent[] {
+  const out = [...events];
+  switch (sort) {
+    case "today":
+      return out.sort((a, b) => b.volume24h - a.volume24h || a.rank - b.rank);
+    case "closing": {
+      // Still-open questions by close date; ones past their close date (awaiting
+      // a result) and undated ones go last.
+      const key = (e: MarketEvent) => (Number.isFinite(e.closesAt) && e.closesAt >= now ? e.closesAt : Infinity);
+      return out.sort((a, b) => key(a) - key(b) || a.rank - b.rank);
+    }
+    case "close-call":
+      return out.sort((a, b) => closeness(a) - closeness(b) || a.rank - b.rank);
+    default:
+      return out.sort((a, b) => b.volume - a.volume || a.rank - b.rank);
+  }
+}
+
+function matchesTopic(ev: MarketEvent, topic: Topic): boolean {
+  const rule = TOPICS.find((t) => t.value === topic)?.words;
+  if (!rule) return true;
+  if (rule.test(ev.title)) return true;
+  return ev.outcomes.some((m) => rule.test(m.title) || (m.outcome ? rule.test(m.outcome) : false));
+}
+
+function matchesSearch(ev: MarketEvent, q: string): boolean {
+  if (!q) return true;
+  if (ev.title.toLowerCase().includes(q)) return true;
+  return ev.outcomes.some(
+    (m) =>
+      m.title.toLowerCase().includes(q) ||
+      outcomeLabel(m).toLowerCase().includes(q) ||
+      m.ticker.toLowerCase().includes(q),
+  );
+}
+
+function closeLabel(closesAt: number, now: number): { text: string; tone: "soon" | "past" | "plain" } | null {
+  if (!Number.isFinite(closesAt)) return null;
+  if (closesAt < now) return { text: "Awaiting result", tone: "past" };
+  const d = new Date(closesAt);
+  // Calendar days in the viewer's time zone (DST-safe), not 24-hour blocks.
+  const startOfDay = (t: number) => {
+    const x = new Date(t);
+    x.setHours(0, 0, 0, 0);
+    return x;
   };
-  const [defaultCategory, setDefaultCategory] = useState(getSavedDefaultCategory);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [politicsSubFilter, setPoliticsSubFilter] = useState<PoliticsSubFilter>("all");
-  const [sortOption, setSortOption] = useState<SortOption>("volume");
-  const [displayCount, setDisplayCount] = useState(INITIAL_DISPLAY_COUNT);
-  const [selectedMarket, setSelectedMarket] = useState<KalshiMarket | null>(null);
-  const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
-  const [timeUntilRefresh, setTimeUntilRefresh] = useState<string>("20m");
+  const today = startOfDay(now);
+  const days = Math.round((startOfDay(closesAt).getTime() - today.getTime()) / 86_400_000);
+  if (days <= 0) return { text: "Closes today", tone: "soon" };
+  if (days === 1) return { text: "Closes tomorrow", tone: "soon" };
+  if (days < 7) return { text: `Closes ${d.toLocaleDateString("en-US", { weekday: "short" })}`, tone: "soon" };
+  const sameYear = d.getFullYear() === today.getFullYear();
+  return {
+    text: `Closes ${d.toLocaleDateString("en-US", { month: "short", day: sameYear ? "numeric" : undefined, year: sameYear ? undefined : "numeric" })}`,
+    tone: "plain",
+  };
+}
 
-  const currentCategoryObj = MARKET_CATEGORIES.find(c => c.id === activeCategory) || MARKET_CATEGORIES[0];
+// ---------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------
 
-  const { data: marketsData, isLoading, refetch, isFetching } = useQuery<{ markets: KalshiMarket[]; cursor?: string }>({
-    queryKey: [`/api/${source}/markets`, currentCategoryObj.apiCategory],
+export default function PredictionsPage() {
+  const [activeCategory, setActiveCategory] = useState(savedCategory);
+  const [defaultCategory, setDefaultCategory] = useState(savedCategory);
+  const [source, setSource] = useState<MarketSource>(() =>
+    readStored(STORAGE_KEY_SOURCE) === "polymarket" ? "polymarket" : "kalshi",
+  );
+  const [searchText, setSearchText] = useState("");
+  const [topic, setTopic] = useState<Topic>("all");
+  const [sort, setSort] = useState<SortOption>("traded");
+  const [shown, setShown] = useState(PAGE_SIZE);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // One clock for sorting and labels, ticking each minute so "Updated 3 min
+  // ago", "Closes today" and the closing order stay true.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const category = MARKET_CATEGORIES.find((c) => c.id === activeCategory) ?? MARKET_CATEGORIES[0];
+
+  const marketsQuery = useQuery<{ markets: Market[]; stale?: boolean }>({
+    queryKey: [`/api/${source}/markets`, category.apiCategory],
     queryFn: async () => {
-      const params = new URLSearchParams({ status: "open", limit: "200", category: currentCategoryObj.apiCategory });
+      const params = new URLSearchParams({ status: "open", limit: "400", category: category.apiCategory, whole_events: "1" });
       const res = await apiRequest("GET", `/api/${source}/markets?${params}`);
       return res.json();
     },
-    refetchInterval: REFRESH_INTERVAL,
-    staleTime: REFRESH_INTERVAL - 60000,
+    refetchInterval: REFRESH_MS,
+    staleTime: REFRESH_MS - 60_000,
+    refetchOnWindowFocus: true,
   });
+  const { data, isLoading, isError, isFetching, refetch, dataUpdatedAt } = marketsQuery;
 
+  const events = useMemo(() => (data ? groupEvents(data.markets ?? []) : null), [data]);
+
+  const q = searchText.trim().toLowerCase();
+  const isPolitics = category.id === "politics";
+  const topicCounts = useMemo(() => {
+    const counts = {} as Record<Topic, number>;
+    for (const t of TOPICS) counts[t.value] = events ? events.filter((e) => matchesTopic(e, t.value)).length : 0;
+    return counts;
+  }, [events]);
+
+  const visible = useMemo(() => {
+    if (!events) return [];
+    const filtered = events.filter((e) => matchesSearch(e, q) && (!isPolitics || matchesTopic(e, topic)));
+    return sortEvents(filtered, sort, now);
+  }, [events, q, isPolitics, topic, sort, now]);
+
+  // The open dialog follows refreshed odds; it closes if the question leaves.
+  const selected = selectedKey ? (events?.find((e) => e.key === selectedKey) ?? null) : null;
   useEffect(() => {
-    if (marketsData) {
-      setLastRefresh(new Date());
-    }
-  }, [marketsData]);
-
-  const updateCountdown = useCallback(() => {
-    const now = new Date();
-    const nextRefresh = new Date(lastRefresh.getTime() + REFRESH_INTERVAL);
-    const diff = nextRefresh.getTime() - now.getTime();
-    if (diff <= 0) {
-      setTimeUntilRefresh("...");
-    } else {
-      const minutes = Math.floor(diff / 60000);
-      const seconds = Math.floor((diff % 60000) / 1000);
-      if (minutes > 0) {
-        setTimeUntilRefresh(`${minutes}m ${seconds}s`);
-      } else {
-        setTimeUntilRefresh(`${seconds}s`);
-      }
-    }
-  }, [lastRefresh]);
-
+    setSelectedKey(null);
+  }, [source, category.id]);
   useEffect(() => {
-    updateCountdown();
-    const interval = setInterval(updateCountdown, 1000);
-    return () => clearInterval(interval);
-  }, [updateCountdown]);
+    // Forget a question that dropped out of the loaded results, so it can't
+    // pop open again if it comes back on a later refresh.
+    if (selectedKey && events && !events.some((e) => e.key === selectedKey)) setSelectedKey(null);
+  }, [events, selectedKey]);
 
-  const markets = marketsData?.markets || [];
+  const filtersOn = q.length > 0 || (isPolitics && topic !== "all");
 
-  const getPoliticsSubFilterKeywords = (subFilter: PoliticsSubFilter): string[] => {
-    switch (subFilter) {
-      case "us-elections":
-        return ["president", "presidential", "election", "2024", "2028", "nominee", "democratic", "republican", "vote"];
-      case "primaries":
-        return ["primary", "primaries", "nomination", "caucus"];
-      case "trump":
-        return ["trump", "maga", "donald"];
-      case "foreign":
-        return ["foreign", "uk", "france", "germany", "brazil", "mexico", "canada", "australia", "japan", "india", "china", "russia", "starmer", "macron", "trudeau"];
-      case "international":
-        return ["international", "world", "global", "khamenei", "iran", "israel", "ukraine", "war", "nato", "un", "leader"];
-      case "house":
-        return ["house", "representative", "speaker", "mccarthy", "jeffries"];
-      case "congress":
-        return ["congress", "senate", "house", "bill", "legislation", "speaker", "representative", "senator", "shutdown", "funding", "government", "dhs", "fed", "cabinet", "nomination", "confirmation"];
-      case "scotus":
-        return ["supreme", "court", "scotus", "judge", "justice", "ruling", "decision"];
-      case "local":
-        return ["governor", "mayor", "state", "local", "city", "florida", "texas", "california"];
-      case "recurring":
-        return ["weekly", "monthly", "daily", "recurring", "regular", "annually"];
-      default:
-        return [];
-    }
+  const resetView = () => {
+    setShown(PAGE_SIZE);
+    setSearchText("");
+    setTopic("all");
+  };
+  const pickCategory = (id: string) => {
+    setActiveCategory(id);
+    resetView();
+  };
+  const pickSource = (s: MarketSource) => {
+    setSource(s);
+    writeStored(STORAGE_KEY_SOURCE, s);
+    resetView();
+  };
+  const makeDefault = () => {
+    setDefaultCategory(category.id);
+    writeStored(STORAGE_KEY_DEFAULT_CATEGORY, category.id);
   };
 
-  const sortMarkets = (marketsToSort: KalshiMarket[]): KalshiMarket[] => {
-    switch (sortOption) {
-      case "volume":
-        return [...marketsToSort].sort((a, b) => b.volume - a.volume);
-      case "newest":
-        return [...marketsToSort].sort((a, b) => new Date(b.close_time).getTime() - new Date(a.close_time).getTime());
-      case "closing-soon":
-        return [...marketsToSort].sort((a, b) => new Date(a.close_time).getTime() - new Date(b.close_time).getTime());
-      case "probability":
-        return [...marketsToSort].sort((a, b) => Math.max(b.yes_price, b.no_price) - Math.max(a.yes_price, a.no_price));
-      default:
-        return marketsToSort;
-    }
-  };
+  // ---- Header stats, only once the data they describe has loaded ----
+  const stats = (
+    [
+      events
+        ? {
+            label: `${events.length} open ${events.length === 1 ? "question" : "questions"}`,
+            tone: "primary",
+            testId: "stat-questions",
+          }
+        : null,
+      events
+        ? (() => {
+            const today = events.reduce((n, e) => n + e.volume24h, 0);
+            return today > 0 ? { label: `${fmtVolume(today, source)} traded today`, testId: "stat-traded-today" } : null;
+          })()
+        : null,
+      events
+        ? (() => {
+            const n = events.filter((e) => e.closesAt >= now && e.closesAt - now < 7 * 86_400_000).length;
+            return n > 0 ? { label: `${n} closing this week`, testId: "stat-closing-week" } : null;
+          })()
+        : null,
+    ] as (HeaderStat | null)[]
+  ).filter((x): x is HeaderStat => x !== null);
 
-  const filteredMarkets = useMemo(() => {
-    let result = markets;
+  const updated = dataUpdatedAt ? formatDistanceToNowStrict(dataUpdatedAt, { addSuffix: true }) : null;
+  const stale = (isError && !!data) || !!data?.stale;
 
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      result = result.filter(m =>
-        m.title.toLowerCase().includes(q) ||
-        m.ticker.toLowerCase().includes(q)
-      );
-    }
-
-    if (activeCategory === "politics" && politicsSubFilter !== "all") {
-      const subKeywords = getPoliticsSubFilterKeywords(politicsSubFilter);
-      result = result.filter(m => {
-        const title = m.title.toLowerCase();
-        return subKeywords.some(keyword => title.includes(keyword));
-      });
-    }
-
-    return sortMarkets(result);
-  }, [markets, searchQuery, activeCategory, politicsSubFilter, sortOption]);
-
-  const visibleMarkets = filteredMarkets.slice(0, displayCount);
-  const hasMore = filteredMarkets.length > displayCount;
-
-  const formatVolumeCompact = (vol: number) => formatVolume(vol);
-
-  const handleCategoryChange = (categoryId: string) => {
-    setActiveCategory(categoryId);
-    setDisplayCount(INITIAL_DISPLAY_COUNT);
-    setSearchQuery("");
-    setPoliticsSubFilter("all");
-  };
-
-  const handleSetDefault = (categoryId: string) => {
-    setDefaultCategory(categoryId);
-    saveDefaultCategory(categoryId);
-  };
-
-  const handleShowMore = () => {
-    setDisplayCount(prev => prev + 20);
-  };
-
-  const handleMarketClick = (market: KalshiMarket) => {
-    setSelectedMarket(market);
-  };
-
-  const getMarketImage = (title: string, imageUrl?: string | null) => {
-    if (imageUrl) {
-      return (
-        <div className="w-10 h-10 rounded-lg overflow-hidden bg-muted flex items-center justify-center shrink-0">
-          <img src={imageUrl} alt="" className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-        </div>
-      );
-    }
-    const t = title.toLowerCase();
-    if (activeCategory === "sports" || t.includes("nba") || t.includes("nfl") || t.includes("mlb") || t.includes("nhl") || t.includes("soccer") || t.includes("golf") || t.includes("tennis")) {
-      return (
-        <div className="w-10 h-10 rounded-lg overflow-hidden bg-muted flex items-center justify-center shrink-0">
-          <Trophy className="w-5 h-5 text-muted-foreground" />
-        </div>
-      );
-    }
-    if (t.includes("shutdown") || t.includes("government") || t.includes("funding")) {
-      return (
-        <div className="w-10 h-10 rounded-lg overflow-hidden bg-muted flex items-center justify-center shrink-0">
-          <Landmark className="w-5 h-5 text-muted-foreground" />
-        </div>
-      );
-    }
-    if (t.includes("house") || t.includes("senate") || t.includes("congress")) {
-      return (
-        <div className="w-10 h-10 rounded-lg overflow-hidden bg-muted flex items-center justify-center shrink-0">
-          <Landmark className="w-5 h-5 text-muted-foreground" />
-        </div>
-      );
-    }
-    if (t.includes("fed") || t.includes("chair") || t.includes("treasury") || t.includes("interest rate") || t.includes("inflation") || t.includes("gdp") || t.includes("stock")) {
-      return (
-        <div className="w-10 h-10 rounded-lg overflow-hidden bg-muted flex items-center justify-center shrink-0">
-          <DollarSign className="w-5 h-5 text-muted-foreground" />
-        </div>
-      );
-    }
-    if (t.includes("president") || t.includes("trump") || t.includes("cabinet") || t.includes("nominee")) {
-      return (
-        <div className="w-10 h-10 rounded-lg overflow-hidden bg-muted flex items-center justify-center shrink-0">
-          <User className="w-5 h-5 text-muted-foreground" />
-        </div>
-      );
-    }
-    if (t.includes("election") || t.includes("vote") || t.includes("democrat") || t.includes("republican")) {
-      return (
-        <div className="w-10 h-10 rounded-lg overflow-hidden bg-muted flex items-center justify-center shrink-0">
-          <Vote className="w-5 h-5 text-muted-foreground" />
-        </div>
-      );
-    }
-    if (t.includes("weather") || t.includes("temperature") || t.includes("hurricane") || t.includes("climate")) {
-      return (
-        <div className="w-10 h-10 rounded-lg overflow-hidden bg-muted flex items-center justify-center shrink-0">
-          <Cloud className="w-5 h-5 text-muted-foreground" />
-        </div>
-      );
-    }
-    if (t.includes("court") || t.includes("scotus") || t.includes("justice")) {
-      return (
-        <div className="w-10 h-10 rounded-lg overflow-hidden bg-muted flex items-center justify-center shrink-0">
-          <Scale className="w-5 h-5 text-muted-foreground" />
-        </div>
-      );
-    }
-    if (t.includes("governor") || t.includes("mayor") || t.includes("local")) {
-      return (
-        <div className="w-10 h-10 rounded-lg overflow-hidden bg-muted flex items-center justify-center shrink-0">
-          <MapPin className="w-5 h-5 text-muted-foreground" />
-        </div>
-      );
-    }
-    const CategoryIcon = currentCategoryObj.icon;
-    return (
-      <div className="w-10 h-10 rounded-lg overflow-hidden bg-muted flex items-center justify-center shrink-0">
-        <CategoryIcon className="w-5 h-5 text-muted-foreground" />
-      </div>
-    );
-  };
-
-  const MarketCard = ({ market }: { market: KalshiMarket }) => {
-    return (
-      <Card
-        className="hover-elevate cursor-pointer h-full flex flex-col"
-        onClick={() => handleMarketClick(market)}
-        data-testid={`card-market-${market.ticker}`}
-      >
-        <CardContent className="p-4 flex-1 flex flex-col min-h-0">
-          <div className="flex items-start gap-3 mb-3">
-            {getMarketImage(market.title, market.image_url)}
-            <h3 className="font-semibold text-sm leading-snug flex-1 min-w-0 pr-1 line-clamp-3" style={{ wordBreak: 'break-word' }} title={market.title}>
-              {market.title}
-            </h3>
-          </div>
-
-          {/* Plain odds: the chance of Yes and of No, with a bar. */}
-          <div className="flex-1 space-y-2 min-h-0">
-            {([
-              ["Yes", market.yes_price, "bg-[#078ACB]"],
-              ["No", market.no_price, "bg-muted-foreground/40"],
-            ] as const).map(([label, pct, bar]) => (
-              <div key={label} className="flex items-center gap-2" data-testid={`odds-${label.toLowerCase()}-${market.ticker}`}>
-                <span className="w-7 shrink-0 text-sm text-muted-foreground">{label}</span>
-                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                  <div className={`h-full rounded-full ${bar}`} style={{ width: `${pct}%` }} />
-                </div>
-                <span className="w-10 shrink-0 text-right text-sm font-semibold tabular-nums">{pct}%</span>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex items-center justify-between gap-2 mt-3 pt-2 border-t">
-            <span className="text-muted-foreground text-xs tabular-nums">
-              {formatVolumeCompact(market.volume)}
-            </span>
-            <Button
-              size="icon"
-              variant="ghost"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleMarketClick(market);
-              }}
-              aria-label={`View details for ${market.title}`}
-              data-testid={`button-expand-${market.ticker}`}
+  const body = (
+    <div className="space-y-4">
+      {/* Toolbar */}
+      <div className="flex flex-col gap-3 rounded-xl border bg-card p-3 shadow-sm lg:flex-row lg:items-center">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder={`Search ${category.label.toLowerCase()} questions or names`}
+            value={searchText}
+            onChange={(e) => {
+              setSearchText(e.target.value);
+              setShown(PAGE_SIZE);
+            }}
+            className="pl-9 pr-9"
+            aria-label="Search prediction markets"
+            data-testid="input-search-markets"
+          />
+          {searchText && (
+            <button
+              type="button"
+              onClick={() => setSearchText("")}
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+              aria-label="Clear search"
             >
-              <Plus className="w-4 h-4" />
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={sort} onValueChange={(v) => setSort(v as SortOption)}>
+            <SelectTrigger className="w-[190px]" aria-label="Sort questions" data-testid="select-sort">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SORT_OPTIONS.map((o) => (
+                <SelectItem key={o.value} value={o.value} data-testid={`sort-option-${o.value}`}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {defaultCategory === category.id ? (
+            <span className="inline-flex items-center gap-1.5 px-2 text-sm text-muted-foreground" data-testid="text-default-category">
+              <Star className="h-3.5 w-3.5 fill-[#078ACB] text-[#078ACB]" aria-hidden />
+              Your starting tab
+            </span>
+          ) : (
+            <Button variant="ghost" size="sm" onClick={makeDefault} data-testid="button-make-default">
+              <Star className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+              Open Markets here
             </Button>
-          </div>
-        </CardContent>
-      </Card>
-    );
-  };
+          )}
+        </div>
+      </div>
 
-  return (
-    <PageShell className="space-y-4">
-      <PageHeader
-        variant="band" icon="markets"
-        eyebrow="Monitor"
-        title="Prediction Markets"
-        description="Live odds on elections, Congress, the courts and the economy, from Kalshi and Polymarket."
-        className="mb-2"
-        actions={
-          <div className="inline-flex rounded-lg border bg-muted/40 p-0.5" role="group" aria-label="Market source" data-testid="toggle-market-source">
-            {SOURCES.map((s) => (
+      {isPolitics && (
+        <div className="-mx-1 overflow-x-auto px-1">
+          <div className="inline-flex rounded-lg bg-muted p-1" role="group" aria-label="Politics topic">
+            {TOPICS.map((t) => (
               <button
-                key={s.value}
+                key={t.value}
                 type="button"
-                aria-pressed={source === s.value}
-                onClick={() => pickSource(s.value)}
-                className={`rounded-md px-3.5 py-1.5 text-sm font-semibold transition-colors ${
-                  source === s.value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-                }`}
-                data-testid={`source-${s.value}`}
+                className={CHIP}
+                aria-pressed={topic === t.value}
+                onClick={() => {
+                  setTopic(t.value);
+                  setShown(PAGE_SIZE);
+                }}
+                data-testid={`button-topic-${t.value}`}
               >
-                {s.label}
+                {t.label}
+                {events && <span className="tabular-nums opacity-70">{topicCounts[t.value]}</span>}
               </button>
             ))}
           </div>
-        }
-      />
-
-      {/* Category tabs */}
-      <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 items-center border-b" data-testid="category-tabs-container">
-        {MARKET_CATEGORIES.map((cat) => {
-          const Icon = cat.icon;
-          const isActive = activeCategory === cat.id;
-          const isDefault = defaultCategory === cat.id;
-          return (
-            <Tooltip key={cat.id}>
-              <TooltipTrigger asChild>
-                <Button
-                  variant={isActive ? "default" : "ghost"}
-                  size="sm"
-                  onClick={() => handleCategoryChange(cat.id)}
-                  className={`rounded-full whitespace-nowrap gap-1.5 shrink-0 ${isActive ? "" : "text-muted-foreground hover:text-foreground"}`}
-                  data-testid={`button-category-${cat.id}`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {cat.label}
-                  {isDefault && (
-                    <Star className="h-3 w-3 fill-current opacity-60 ml-0.5" aria-label="Default category" />
-                  )}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {isDefault ? `${cat.label} (your default)` : cat.label}
-              </TooltipContent>
-            </Tooltip>
-          );
-        })}
-
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="rounded-full shrink-0 text-muted-foreground"
-              aria-label="Set default category"
-              data-testid="button-category-settings"
-            >
-              <Settings2 className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">Set Default Category</div>
-            {MARKET_CATEGORIES.map((cat) => {
-              const Icon = cat.icon;
-              return (
-                <DropdownMenuItem
-                  key={cat.id}
-                  onClick={() => handleSetDefault(cat.id)}
-                  data-testid={`menu-set-default-${cat.id}`}
-                >
-                  <Icon className="h-4 w-4 mr-2" />
-                  {cat.label}
-                  {defaultCategory === cat.id && <Check className="h-4 w-4 ml-auto text-primary" />}
-                </DropdownMenuItem>
-              );
-            })}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-
-      {/* Sub-filters for Politics */}
-      {activeCategory === "politics" && (
-        <div
-          className="flex gap-1.5 items-center flex-wrap"
-          role="tablist"
-          aria-label="Politics sub-filters"
-        >
-          {POLITICS_SUB_FILTERS.map((filter) => (
-            <Button
-              key={filter.value}
-              variant={politicsSubFilter === filter.value ? "secondary" : "ghost"}
-              size="sm"
-              onClick={() => {
-                setPoliticsSubFilter(filter.value);
-                setDisplayCount(INITIAL_DISPLAY_COUNT);
-              }}
-              role="tab"
-              aria-selected={politicsSubFilter === filter.value}
-              data-testid={`tab-${filter.value}`}
-              className={`rounded-full whitespace-nowrap ${politicsSubFilter === filter.value ? "" : "text-muted-foreground hover:text-foreground"}`}
-            >
-              {filter.label}
-            </Button>
-          ))}
-
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="rounded-full gap-1 text-muted-foreground hover:text-foreground"
-                data-testid="button-sort-filter"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                Sort
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {SORT_OPTIONS.map((option) => (
-                <DropdownMenuItem
-                  key={option.value}
-                  onClick={() => setSortOption(option.value)}
-                  className={sortOption === option.value ? "bg-muted" : ""}
-                  data-testid={`sort-option-${option.value}`}
-                >
-                  {sortOption === option.value && <ArrowUpDown className="w-3 h-3 mr-2" />}
-                  {option.label}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
         </div>
       )}
 
-      {/* Sort controls for non-politics categories */}
-      {activeCategory !== "politics" && (
-        <div className="flex gap-2 items-center flex-wrap">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="rounded-full gap-1 text-muted-foreground hover:text-foreground"
-                data-testid="button-sort-filter-alt"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                Sort
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              {SORT_OPTIONS.map((option) => (
-                <DropdownMenuItem
-                  key={option.value}
-                  onClick={() => setSortOption(option.value)}
-                  className={sortOption === option.value ? "bg-muted" : ""}
-                  data-testid={`sort-option-alt-${option.value}`}
-                >
-                  {sortOption === option.value && <ArrowUpDown className="w-3 h-3 mr-2" />}
-                  {option.label}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+      {stale && (
+        <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200" role="status">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span>
+            {data?.stale && !isError
+              ? `${SOURCE_LABEL[source]} didn't fully answer, so some questions may be missing or out of date. We'll try again in a few minutes.`
+              : `${SOURCE_LABEL[source]} didn't answer just now, so these odds are from ${updated ?? "earlier"}. We'll try again in a few minutes.`}
+          </span>
         </div>
       )}
 
-      {/* Section header with search and refresh */}
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <h2 className="text-lg font-semibold" data-testid="text-category-title">
-          {currentCategoryObj.label}
-          {activeCategory === "politics" && politicsSubFilter !== "all" && (
-            <span className="text-sm font-normal text-muted-foreground ml-2">
-              / {POLITICS_SUB_FILTERS.find(f => f.value === politicsSubFilter)?.label}
-            </span>
-          )}
-        </h2>
-
-        <div className="flex w-full items-center gap-2 sm:w-auto">
-          <div className="relative flex-1 sm:w-64 sm:flex-none">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Search markets..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-9"
-              data-testid="input-search-markets"
-              aria-label="Search prediction markets"
-            />
-          </div>
-          <div className="hidden sm:flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground" title="Next automatic refresh">
-            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{timeUntilRefresh}</span>
-          </div>
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={() => refetch()}
-            disabled={isFetching}
-            className="shrink-0"
-            data-testid="button-refresh-markets"
-            aria-label="Refresh markets"
-          >
-            <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin' : ''}`} />
+      {isLoading ? (
+        <EventGridSkeleton />
+      ) : isError && !data ? (
+        <div className="flex flex-col items-center rounded-xl border bg-card px-6 py-10 text-center shadow-sm" role="alert">
+          <p className="text-base font-semibold text-foreground">We couldn't load {SOURCE_LABEL[source]} odds</p>
+          <p className="mt-1 max-w-md text-sm text-muted-foreground">
+            This is usually a brief hiccup on our side or at {SOURCE_LABEL[source]}. Try again in a moment.
+          </p>
+          <Button variant="outline" className="mt-4" onClick={() => refetch()} data-testid="button-retry-markets">
+            <RefreshCw className="mr-2 h-4 w-4" />
+            Try again
           </Button>
         </div>
-      </div>
-
-      {/* Results count */}
-      {!isLoading && filteredMarkets.length > 0 && (
-        <p className="text-sm text-muted-foreground" data-testid="text-results-count">
-          {filteredMarkets.length} market{filteredMarkets.length !== 1 ? "s" : ""} found
-        </p>
-      )}
-
-      {/* Markets grid */}
-      {isLoading ? (
-        <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">Loading {currentCategoryObj.label.toLowerCase()} markets…</p>
-
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((i) => (
-              <Card key={i} className="overflow-hidden">
-                <CardContent className="p-4">
-                  <div className="flex gap-3 mb-4">
-                    <Skeleton className="w-10 h-10 rounded-lg" />
-                    <div className="flex-1 space-y-2">
-                      <Skeleton className="h-4 w-full" />
-                      <Skeleton className="h-4 w-3/4" />
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <Skeleton className="h-6 w-full" />
-                    <Skeleton className="h-6 w-full" />
-                  </div>
-                  <div className="flex justify-between gap-2 mt-4 pt-3 border-t">
-                    <Skeleton className="h-4 w-20" />
-                    <Skeleton className="h-5 w-5 rounded-full" />
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </div>
-      ) : visibleMarkets.length > 0 ? (
-        <>
-          {isFetching && (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              <span>Updating markets…</span>
-            </div>
+      ) : events && events.length === 0 ? (
+        <EmptyState
+          icon="markets"
+          title={`No open ${category.label.toLowerCase()} markets on ${SOURCE_LABEL[source]}`}
+          description="Markets open and close all the time. Check the other source, or another category."
+          action={
+            <Button variant="outline" onClick={() => pickSource(source === "kalshi" ? "polymarket" : "kalshi")} data-testid="button-switch-source">
+              See {source === "kalshi" ? "Polymarket" : "Kalshi"}
+            </Button>
+          }
+          testId="empty-markets"
+        />
+      ) : visible.length === 0 ? (
+        <div className="flex flex-col items-center rounded-xl border bg-card px-6 py-10 text-center shadow-sm" data-testid="no-match-markets">
+          <p className="text-base font-semibold text-foreground">Nothing matches</p>
+          <p className="mt-1 max-w-md text-sm text-muted-foreground">
+            {q ? `No ${category.label.toLowerCase()} question mentions "${searchText.trim()}".` : "No questions on this topic right now."}
+          </p>
+          {filtersOn && (
+            <Button variant="outline" className="mt-4" onClick={resetView} data-testid="button-clear-filters">
+              Clear filters
+            </Button>
           )}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {visibleMarkets.map((market) => (
-              <MarketCard key={market.ticker} market={market} />
+        </div>
+      ) : (
+        <>
+          <SectionHeader
+            title={`${category.label} on ${SOURCE_LABEL[source]}`}
+            count={visible.length}
+            description={
+              <>
+                Odds are the market's price for each answer.
+                {updated && ` Updated ${updated}.`}
+                {isFetching && !isLoading && " Refreshing…"}
+              </>
+            }
+            className="mb-0 pt-1"
+          />
+          <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+            {visible.slice(0, shown).map((ev) => (
+              <EventCard key={ev.key} ev={ev} icon={category.icon} source={source} now={now} onOpen={() => setSelectedKey(ev.key)} />
             ))}
           </div>
-
-          {hasMore && (
-            <div className="flex justify-center pt-4">
-              <Button
-                variant="outline"
-                onClick={handleShowMore}
-                data-testid="button-show-more"
-              >
-                Load more ({filteredMarkets.length - displayCount} remaining)
+          {visible.length > shown && (
+            <div className="flex justify-center pt-2">
+              <Button variant="outline" onClick={() => setShown((n) => n + PAGE_SIZE)} data-testid="button-show-more">
+                Show more ({visible.length - shown} more)
               </Button>
             </div>
           )}
         </>
-      ) : (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center px-6 py-16 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-              <Activity className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
-            </div>
-            <h3 className="mt-4 text-sm font-semibold">No markets found</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {searchQuery || (activeCategory === "politics" && politicsSubFilter !== "all")
-                ? "Try adjusting your filters or search query."
-                : `No ${currentCategoryObj.label.toLowerCase()} prediction markets are currently available.`}
-            </p>
-            {(searchQuery || (activeCategory === "politics" && politicsSubFilter !== "all")) && (
-              <Button
-                size="sm"
-                className="mt-4"
-                onClick={() => {
-                  setSearchQuery("");
-                  setPoliticsSubFilter("all");
-                }}
-                data-testid="button-clear-filters"
-              >
-                Clear filters
-              </Button>
-            )}
-          </CardContent>
-        </Card>
       )}
+    </div>
+  );
 
-      {/* Market detail dialog */}
-      <Dialog open={!!selectedMarket} onOpenChange={(open) => !open && setSelectedMarket(null)}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-start gap-3">
-              {selectedMarket && getMarketImage(selectedMarket.title, selectedMarket.image_url)}
-              <div className="flex-1">
-                <Badge variant="outline" className="mb-2 font-normal text-muted-foreground">{selectedMarket?.ticker}</Badge>
-                <h2 className="text-lg font-semibold leading-snug">{selectedMarket?.title}</h2>
-                {selectedMarket?.subtitle && (
-                  <p className="text-sm text-muted-foreground mt-1">{selectedMarket.subtitle}</p>
-                )}
-              </div>
-            </DialogTitle>
-          </DialogHeader>
-
-          {selectedMarket && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-2 gap-4">
-                <Card className="border-primary/20 bg-primary/5 shadow-none">
-                  <CardContent className="p-4 text-center">
-                    <p className="text-sm text-muted-foreground mb-1">Yes</p>
-                    <p className="text-3xl font-semibold tabular-nums text-primary">
-                      {selectedMarket.yes_price}%
-                    </p>
-                  </CardContent>
-                </Card>
-                <Card className="bg-muted/40 shadow-none">
-                  <CardContent className="p-4 text-center">
-                    <p className="text-sm text-muted-foreground mb-1">No</p>
-                    <p className="text-3xl font-semibold tabular-nums text-foreground">
-                      {selectedMarket.no_price}%
-                    </p>
-                  </CardContent>
-                </Card>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex justify-between gap-2 text-sm">
-                  <span className="font-medium text-primary tabular-nums">Yes: {selectedMarket.yes_price}%</span>
-                  <span className="text-muted-foreground tabular-nums">No: {selectedMarket.no_price}%</span>
-                </div>
-                <div className="h-2 bg-muted rounded-full overflow-hidden flex">
-                  <div
-                    className="h-full bg-primary transition-all"
-                    style={{ width: `${selectedMarket.yes_price}%` }}
-                  />
-                  <div
-                    className="h-full bg-muted-foreground/30 transition-all"
-                    style={{ width: `${selectedMarket.no_price}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-4 text-center">
-                <div>
-                  <p className="text-sm text-muted-foreground">Volume</p>
-                  <p className="font-semibold tabular-nums">{formatVolumeCompact(selectedMarket.volume)}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Open Interest</p>
-                  <p className="font-semibold tabular-nums">{selectedMarket.open_interest.toLocaleString()}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Closes</p>
-                  <p className="font-semibold tabular-nums">
-                    {new Date(selectedMarket.close_time).toLocaleDateString()}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex justify-center">
-                <Button variant="outline" className="gap-2" asChild data-testid="button-view-kalshi">
-                  <a
-                    href={selectedMarket.url ?? `https://kalshi.com/markets/${selectedMarket.event_ticker}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
+  return (
+    <PageShell>
+      <Tabs value={category.id} onValueChange={pickCategory}>
+        <PageHeader
+          variant="band"
+          icon="markets"
+          eyebrow="Monitor"
+          title="Prediction Markets"
+          description="What traders are betting on elections, Congress, the courts and the economy, from Kalshi and Polymarket."
+          stats={stats}
+          actions={
+            <>
+              <div className="flex rounded-lg bg-white/10 p-1" role="group" aria-label="Market source" data-testid="toggle-market-source">
+                {SOURCES.map((s) => (
+                  <button
+                    key={s.value}
+                    type="button"
+                    className={BAND_FILTER}
+                    aria-pressed={source === s.value}
+                    onClick={() => pickSource(s.value)}
+                    data-testid={`source-${s.value}`}
                   >
-                    <TrendingUp className="w-4 h-4" />
-                    View on {selectedMarket.source === "polymarket" ? "Polymarket" : "Kalshi"}
-                  </a>
-                </Button>
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              <Button variant="outline" onClick={() => refetch()} disabled={isFetching} data-testid="button-refresh-markets">
+                <RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
+                Refresh
+              </Button>
+            </>
+          }
+        >
+          <TabsList className="h-auto max-w-full flex-wrap justify-start bg-white/10 p-1" aria-label="Market categories">
+            {MARKET_CATEGORIES.map((c) => {
+              const Icon = c.icon;
+              return (
+                <TabsTrigger key={c.id} value={c.id} className={BAND_TAB} data-testid={`button-category-${c.id}`}>
+                  <Icon className="h-3.5 w-3.5" aria-hidden />
+                  {c.label}
+                  {defaultCategory === c.id && <Star className="h-3 w-3 fill-current opacity-60" aria-label="Your starting tab" />}
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+        </PageHeader>
+
+        {MARKET_CATEGORIES.map((c) => (
+          <TabsContent key={c.id} value={c.id} className="mt-0">
+            {c.id === category.id && body}
+          </TabsContent>
+        ))}
+      </Tabs>
+
+      <EventDialog ev={selected} onClose={() => setSelectedKey(null)} icon={category.icon} source={source} now={now} />
+    </PageShell>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Pieces
+// ---------------------------------------------------------------------------
+
+function Thumb({ src, icon: Icon, size = "md" }: { src: string | null; icon: LucideIcon; size?: "md" | "lg" }) {
+  // Remember which URL failed, so a new image gets its own chance.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const failed = !!src && failedSrc === src;
+  const box = size === "lg" ? "h-14 w-14" : "h-11 w-11";
+  return (
+    <div className={`${box} grid shrink-0 place-items-center overflow-hidden rounded-lg border bg-muted`}>
+      {src && !failed ? (
+        <img src={src} alt="" className="h-full w-full object-cover" loading="lazy" onError={() => setFailedSrc(src)} />
+      ) : (
+        <Icon className="h-5 w-5 text-muted-foreground" aria-hidden />
+      )}
+    </div>
+  );
+}
+
+function OddsBar({ value, lead }: { value: number; lead: boolean }) {
+  return (
+    <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+      <div
+        className={`h-full rounded-full ${lead ? "bg-[#078ACB]" : "bg-foreground/25"}`}
+        style={{ width: `${Math.max(value, value > 0 ? 2 : 0)}%` }}
+      />
+    </div>
+  );
+}
+
+function CloseChip({ closesAt, now }: { closesAt: number; now: number }) {
+  const c = closeLabel(closesAt, now);
+  if (!c) return null;
+  const tone =
+    c.tone === "soon"
+      ? "bg-[#A53B39]/10 text-[#A53B39] dark:text-[#E08A87]"
+      : c.tone === "past"
+        ? "bg-amber-500/15 text-amber-800 dark:text-amber-200"
+        : "bg-muted text-muted-foreground";
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}>{c.text}</span>;
+}
+
+/** The single market's answer label, when it adds something to the question. */
+function binaryNote(ev: MarketEvent): string | null {
+  const m = ev.outcomes[0];
+  if (!ev.binary || !m) return null;
+  const label = m.outcome || m.subtitle;
+  if (!label || /^yes$/i.test(label) || ev.title.toLowerCase().includes(label.toLowerCase())) return null;
+  return label;
+}
+
+function EventCard({
+  ev,
+  icon,
+  source,
+  now,
+  onOpen,
+}: {
+  ev: MarketEvent;
+  icon: LucideIcon;
+  source: MarketSource;
+  now: number;
+  onOpen: () => void;
+}) {
+  const lead = ev.outcomes[0];
+  const note = binaryNote(ev);
+  const extra = ev.outcomes.length - OUTCOMES_ON_CARD;
+  return (
+    <div className="group flex flex-col rounded-xl border bg-card p-4 shadow-sm transition hover:border-[#078ACB]/40 hover:shadow-md" data-testid={`card-market-${ev.key}`}>
+      <button type="button" onClick={onOpen} className="flex items-start gap-3 text-left" aria-label={`Open ${ev.title}`}>
+        <Thumb src={ev.image} icon={icon} />
+        <span className="min-w-0 flex-1">
+          <h3 className="text-[15px] font-semibold leading-snug text-foreground line-clamp-3 group-hover:text-[#078ACB]" title={ev.title}>
+            {ev.title}
+          </h3>
+          {note && <span className="mt-0.5 block text-sm text-muted-foreground">{note}</span>}
+        </span>
+      </button>
+
+      <div className="mt-4 flex-1">
+        {ev.binary && lead ? (
+          <div className="flex items-end gap-4" data-testid={`odds-${ev.key}`}>
+            <div>
+              <p className="text-[28px] font-bold leading-none tabular-nums text-foreground">{pct(lead.yes_price)}</p>
+              <p className="mt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">chance of yes</p>
+            </div>
+            <div className="mb-1.5 flex-1">
+              <OddsBar value={lead.yes_price} lead />
+            </div>
+          </div>
+        ) : (
+          <ul className="space-y-2">
+            {ev.outcomes.slice(0, OUTCOMES_ON_CARD).map((m, i) => (
+              <li key={m.ticker} className="flex items-center gap-3 text-sm" data-testid={`odds-${m.ticker}`}>
+                <span className={`w-[38%] min-w-0 truncate ${i === 0 ? "font-semibold text-foreground" : "text-foreground/80"}`} title={outcomeLabel(m)}>
+                  {outcomeLabel(m)}
+                </span>
+                <OddsBar value={m.yes_price} lead={i === 0} />
+                <span className={`w-11 shrink-0 text-right tabular-nums ${i === 0 ? "font-bold text-foreground" : "font-medium text-muted-foreground"}`}>
+                  {pct(m.yes_price)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t pt-3 text-xs text-muted-foreground">
+        <CloseChip closesAt={ev.closesAt} now={now} />
+        <span className="tabular-nums">{fmtVolume(ev.volume, source)} traded</span>
+        {ev.volume24h > 0 && <span className="tabular-nums text-[#078ACB]">+{fmtVolume(ev.volume24h, source)} today</span>}
+        <button type="button" onClick={onOpen} className="ml-auto font-semibold text-foreground/80 hover:text-[#078ACB]" data-testid={`button-expand-${ev.key}`}>
+          {extra > 0 ? `All ${ev.outcomes.length} answers` : "Details"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function EventDialog({
+  ev,
+  onClose,
+  icon,
+  source,
+  now,
+}: {
+  ev: MarketEvent | null;
+  onClose: () => void;
+  icon: LucideIcon;
+  source: MarketSource;
+  now: number;
+}) {
+  const lead = ev?.outcomes[0];
+  const sourceName = SOURCE_LABEL[source];
+  const note = ev ? binaryNote(ev) : null;
+  return (
+    <Dialog open={!!ev} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
+        {ev && lead && (
+          <>
+            <DialogHeader>
+              <div className="flex items-start gap-3 pr-6">
+                <Thumb src={ev.image} icon={icon} size="lg" />
+                <div className="min-w-0">
+                  <DialogTitle className="text-lg font-bold leading-snug">{ev.title}</DialogTitle>
+                  <DialogDescription className="mt-1 flex flex-wrap items-center gap-2">
+                    {note && <span className="text-foreground/80">{note} ·</span>}
+                    <span>{sourceName}</span>
+                    <CloseChip closesAt={ev.closesAt} now={now} />
+                  </DialogDescription>
+                </div>
+              </div>
+            </DialogHeader>
+
+            {ev.binary ? (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-xl border border-[#078ACB]/30 bg-[#078ACB]/10 p-4 text-center">
+                  <p className="text-sm text-muted-foreground">Yes</p>
+                  <p className="text-3xl font-bold tabular-nums text-[#078ACB]">{pct(lead.yes_price)}</p>
+                </div>
+                <div className="rounded-xl border bg-muted/50 p-4 text-center">
+                  <p className="text-sm text-muted-foreground">No</p>
+                  <p className="text-3xl font-bold tabular-nums text-foreground">{pct(100 - lead.yes_price)}</p>
+                </div>
+              </div>
+            ) : (
+              <ul className="space-y-2.5" data-testid="list-all-outcomes">
+                {ev.outcomes.map((m, i) => (
+                  <li key={m.ticker} className="flex items-center gap-3 text-sm">
+                    <span className={`w-[42%] min-w-0 ${i === 0 ? "font-semibold" : ""}`}>{outcomeLabel(m)}</span>
+                    <OddsBar value={m.yes_price} lead={i === 0} />
+                    <span className={`w-11 shrink-0 text-right tabular-nums ${i === 0 ? "font-bold" : "text-muted-foreground"}`}>{pct(m.yes_price)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="grid grid-cols-3 gap-3 rounded-xl border bg-muted/30 p-3 text-center">
+              <div>
+                <p className="text-xs text-muted-foreground">Traded</p>
+                <p className="font-semibold tabular-nums">{fmtVolume(ev.volume, source)}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Today</p>
+                <p className="font-semibold tabular-nums">{ev.volume24h > 0 ? fmtVolume(ev.volume24h, source) : "—"}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Closes</p>
+                <p className="font-semibold tabular-nums">
+                  {Number.isFinite(ev.closesAt) ? new Date(ev.closesAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—"}
+                </p>
               </div>
             </div>
-          )}
-        </DialogContent>
-      </Dialog>
-    </PageShell>
+
+            <p className="text-xs text-muted-foreground">
+              Odds are what traders are paying, not a forecast from us. Thin markets can swing on a few trades.
+            </p>
+
+            <div className="flex justify-end">
+              <Button variant="outline" asChild data-testid="button-view-source">
+                <a href={ev.url} target="_blank" rel="noopener noreferrer">
+                  View on {sourceName}
+                  <ExternalLink className="ml-2 h-4 w-4" />
+                </a>
+              </Button>
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EventGridSkeleton() {
+  return (
+    <div className="space-y-3" aria-busy="true" aria-label="Loading markets">
+      <Skeleton className="h-5 w-56" />
+      <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <div key={i} className="rounded-xl border bg-card p-4 shadow-sm">
+            <div className="flex gap-3">
+              <Skeleton className="h-11 w-11 rounded-lg" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-2/3" />
+              </div>
+            </div>
+            <div className="mt-4 space-y-2.5">
+              {[0, 1, 2].map((j) => (
+                <div key={j} className="flex items-center gap-3">
+                  <Skeleton className="h-3.5 w-1/3" />
+                  <Skeleton className="h-2 flex-1" />
+                  <Skeleton className="h-3.5 w-8" />
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 flex gap-2 border-t pt-3">
+              <Skeleton className="h-4 w-20" />
+              <Skeleton className="h-4 w-16" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

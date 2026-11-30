@@ -6,7 +6,36 @@ const KALSHI_BASE_URL = "https://api.elections.kalshi.com/trade-api/v2";
 // across requests and API instances — one crawl serves the dashboard and
 // every predictions-page category tab.
 const MARKETS_CACHE_TTL_MS = 5 * 60 * 1000;
-let allMarketsCache: { markets: KalshiMarket[]; fetchedAt: number } | null = null;
+let allMarketsCache: { markets: KalshiMarket[]; fetchedAt: number; ttl: number } | null = null;
+// True while we're serving an older copy because the last crawl lost a page.
+let lastCrawlPartial = false;
+export function kalshiMarketsStale(): boolean {
+  return lastCrawlPartial;
+}
+// A crawl that lost a page is kept only briefly, so the next request retries.
+const PARTIAL_CACHE_TTL_MS = 60 * 1000;
+// Nested markets can outlive trading inside an open event; these are done.
+const FINISHED_STATUSES = new Set(["closed", "settled", "determined", "finalized", "deactivated"]);
+
+/**
+ * The first markets up to `limit`, never splitting a question: once one
+ * answer of an event is in, all of that event's answers come along.
+ */
+export function limitByEvent<T extends { event_ticker: string; ticker: string }>(markets: T[], limit: number): T[] {
+  const byEvent = new Map<string, T[]>();
+  for (const m of markets) {
+    const k = m.event_ticker || m.ticker;
+    const list = byEvent.get(k);
+    if (list) list.push(m);
+    else byEvent.set(k, [m]);
+  }
+  const out: T[] = [];
+  for (const list of Array.from(byEvent.values())) {
+    if (out.length >= limit) break;
+    out.push(...list);
+  }
+  return out;
+}
 
 // UI category names → Kalshi's actual event categories. The old code exact-
 // matched UI strings ("Tech", "Culture") against Kalshi's names ("Science and
@@ -56,10 +85,12 @@ interface KalshiMarketRaw {
   category?: string;
 }
 
-// "0.1000" dollars → 10 (cents, i.e. percent); returns 0 when absent/invalid.
-function dollarsToCents(s: string | undefined): number {
-  const n = s ? Math.round(parseFloat(s) * 100) : NaN;
-  return Number.isFinite(n) ? n : 0;
+// "0.0020" dollars → 0.2 cents, unrounded; null when absent/invalid. Long
+// shots trade in fractions of a cent, so a rounded 0 must not read as "no
+// price" (that turned every long shot into a made-up 50%).
+function dollarsToExactCents(s: string | undefined): number | null {
+  const n = s ? parseFloat(s) * 100 : NaN;
+  return Number.isFinite(n) ? n : null;
 }
 
 // "528.84" fixed-point count → 529; returns 0 when absent/invalid.
@@ -83,6 +114,10 @@ export interface KalshiMarket {
   close_time: string;
   result?: string;
   category?: string;
+  /** The event's question, e.g. "Who will be the next Speaker of the House?" */
+  event_title?: string;
+  /** This market's answer within its event, e.g. "Hakeem Jeffries". */
+  outcome?: string;
 }
 
 // Transform raw API response to our format
@@ -90,27 +125,34 @@ function transformMarket(raw: KalshiMarketRaw): KalshiMarket {
   // Resolve fields across both API generations (string *_dollars/*_fp first,
   // legacy numeric second). The old code read only the legacy names, which
   // Kalshi no longer sends — so every market rendered as a fake "50% / Vol 0".
-  const lastPrice = dollarsToCents(raw.last_price_dollars) || raw.last_price || 0;
-  const yesBid = dollarsToCents(raw.yes_bid_dollars) || raw.yes_bid || 0;
-  const yesAsk = dollarsToCents(raw.yes_ask_dollars) || raw.yes_ask || 0;
-  const noBid = dollarsToCents(raw.no_bid_dollars) || raw.no_bid || 0;
+  // Prices in cents, unrounded; null when the field is absent. Legacy numeric
+  // fields count only when positive (old payloads sent 0 for "none").
+  const legacy = (n: number | undefined) => (typeof n === "number" && n > 0 ? n : null);
+  const lastPrice = dollarsToExactCents(raw.last_price_dollars) ?? legacy(raw.last_price);
+  const yesBid = dollarsToExactCents(raw.yes_bid_dollars) ?? legacy(raw.yes_bid);
+  const yesAsk = dollarsToExactCents(raw.yes_ask_dollars) ?? legacy(raw.yes_ask);
   const volume = fpToInt(raw.volume_fp) || raw.volume || 0;
   const volume24h = fpToInt(raw.volume_24h_fp) || raw.volume_24h || 0;
   const openInterest = fpToInt(raw.open_interest_fp) || raw.open_interest || 0;
 
-  // Price preference: last traded price, else bid/ask midpoint, else bid, else 50.
-  let yesPrice: number;
-  if (lastPrice > 0) {
-    yesPrice = lastPrice;
-  } else if (yesBid > 0 && yesAsk > 0 && yesAsk <= 100) {
-    yesPrice = Math.round((yesBid + yesAsk) / 2);
-  } else if (yesBid > 0) {
-    yesPrice = yesBid;
+  // Price preference: last traded price, else bid/ask midpoint, else the ask
+  // (a 1¢ ask with no bid is a long shot, not a coin flip), else 50.
+  let exact: number;
+  if (lastPrice !== null && lastPrice > 0) {
+    exact = lastPrice;
+  } else if (yesBid !== null && yesAsk !== null && yesAsk > 0 && yesAsk <= 100) {
+    exact = (yesBid + yesAsk) / 2;
+  } else if (yesAsk !== null && yesAsk > 0 && yesAsk <= 100) {
+    exact = yesAsk / 2;
+  } else if (yesBid !== null && yesBid > 0) {
+    exact = yesBid;
   } else {
-    yesPrice = 50;
+    exact = 50;
   }
-  const noPrice = noBid > 0 ? noBid : 100 - yesPrice;
-  
+  const yesPrice = Math.min(100, Math.max(0, Math.round(exact)));
+  // Plain odds: No is the other side of Yes, so the two always add to 100.
+  const noPrice = 100 - yesPrice;
+
   return {
     ticker: raw.ticker,
     event_ticker: raw.event_ticker,
@@ -125,6 +167,7 @@ function transformMarket(raw: KalshiMarketRaw): KalshiMarket {
     close_time: raw.close_time,
     result: raw.result,
     category: raw.category,
+    outcome: raw.yes_sub_title || undefined,
   };
 }
 
@@ -349,7 +392,7 @@ class KalshiAPI {
   // (250+ calls) that tripped Kalshi's rate limit on every page load.
   private async ensureMarketsCache(): Promise<KalshiMarket[]> {
     const now = Date.now();
-    if (allMarketsCache && now - allMarketsCache.fetchedAt < MARKETS_CACHE_TTL_MS) {
+    if (allMarketsCache && now - allMarketsCache.fetchedAt < allMarketsCache.ttl) {
       return allMarketsCache.markets;
     }
 
@@ -357,6 +400,7 @@ class KalshiAPI {
     const allMarkets: KalshiMarket[] = [];
     const seenTickers = new Set<string>();
     let cursor: string | undefined;
+    let failed = false;
     for (let page = 0; page < 8; page++) {
       const path = `/events?status=open&limit=200&with_nested_markets=true${cursor ? `&cursor=${cursor}` : ""}`;
       const result = await this.request<{ events: Array<KalshiEvent & { markets?: KalshiMarketRaw[] }>; cursor?: string }>(
@@ -364,18 +408,38 @@ class KalshiAPI {
         "GET",
         false,
       );
-      if (!result?.events?.length) break;
+      if (!result) {
+        failed = true; // a page didn't load: the crawl is partial
+        break;
+      }
+      if (!result.events?.length) break;
       for (const event of result.events) {
         for (const rawMarket of event.markets ?? []) {
           if (seenTickers.has(rawMarket.ticker)) continue;
+          if (rawMarket.status && FINISHED_STATUSES.has(rawMarket.status.toLowerCase())) continue;
           seenTickers.add(rawMarket.ticker);
           const market = transformMarket(rawMarket);
           market.category = event.category ?? market.category;
+          market.event_title = event.title || undefined;
           allMarkets.push(market);
         }
       }
       cursor = result.cursor;
       if (!cursor) break;
+    }
+    // Stopping at the eight-page cap is by design, not a failure.
+    const complete = !failed;
+    if (failed && allMarkets.length === 0 && !allMarketsCache) {
+      throw new Error("Kalshi markets crawl failed");
+    }
+
+    if (!complete && allMarketsCache && allMarketsCache.markets.length > 0) {
+      // Keep the last full copy rather than replacing it with half a crawl;
+      // try again in a minute.
+      console.warn(`[Kalshi] Markets crawl incomplete; keeping the last full copy`);
+      allMarketsCache = { ...allMarketsCache, fetchedAt: now, ttl: PARTIAL_CACHE_TTL_MS };
+      lastCrawlPartial = true;
+      return allMarketsCache.markets;
     }
 
     // Rank by real trading activity so live markets lead and dead placeholder
@@ -384,10 +448,18 @@ class KalshiAPI {
     allMarkets.sort((a, b) => activity(b) - activity(a));
 
     const liveCount = allMarkets.filter((m) => activity(m) > 0).length;
-    console.log(`[Kalshi] Markets cache: ${allMarkets.length} total, ${liveCount} with trading activity`);
+    console.log(
+      `[Kalshi] Markets cache: ${allMarkets.length} total, ${liveCount} with trading activity${complete ? "" : " (partial crawl)"}`,
+    );
 
-    allMarketsCache = { markets: allMarkets, fetchedAt: now };
+    allMarketsCache = { markets: allMarkets, fetchedAt: now, ttl: complete ? MARKETS_CACHE_TTL_MS : PARTIAL_CACHE_TTL_MS };
+    lastCrawlPartial = !complete;
     return allMarkets;
+  }
+
+  /** True when the shared markets cache is an older copy kept after a failed crawl. */
+  isStale(): boolean {
+    return kalshiMarketsStale();
   }
 
   async searchPoliticalMarkets(limit: number = 200): Promise<KalshiMarket[]> {
@@ -442,12 +514,12 @@ class KalshiAPI {
     return brandingMap;
   }
 
-  async searchMarketsByCategory(category: string, limit: number = 200): Promise<KalshiMarket[]> {
+  async searchMarketsByCategory(category: string, limit: number = 200, wholeEvents = false): Promise<KalshiMarket[]> {
     const kalshiCategories = new Set(CATEGORY_ALIASES[category] ?? [category]);
     const markets = await this.ensureMarketsCache();
     const matched = markets.filter((m) => m.category && kalshiCategories.has(m.category));
     console.log(`[Kalshi] Category "${category}" → [${Array.from(kalshiCategories).join(", ")}]: ${matched.length} markets`);
-    return matched.slice(0, limit);
+    return wholeEvents ? limitByEvent(matched, limit) : matched.slice(0, limit);
   }
 
   async getAvailableCategories(): Promise<string[]> {

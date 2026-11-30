@@ -26,19 +26,6 @@ export function getCategoryIcon(category?: string | null): LucideIcon {
   return CATEGORY_ICONS[category.toLowerCase()] ?? Globe;
 }
 
-// A validated hex from Kalshi's own color_code beats any guessed palette —
-// it's the literal team/brand color. Falls back to a price-strength scale
-// (matches the rest of the app: green strong-yes, amber toss-up, rose
-// strong-no) when Kalshi doesn't supply one.
-const HEX_RE = /^#[0-9a-fA-F]{6}$/;
-
-export function resolveAccentColor(yesPrice: number, colorCode?: string | null): string {
-  if (colorCode && HEX_RE.test(colorCode)) return colorCode;
-  if (yesPrice >= 60) return "#059669"; // emerald
-  if (yesPrice >= 40) return "#D97706"; // amber
-  return "#E11D48"; // rose
-}
-
 // "Closes Aug 19" / "Closed" — honest substitute for a live-game clock we
 // don't have data for; Kalshi's close_time is real and always available.
 export function formatCloseLabel(closeTime?: string | null): string {
