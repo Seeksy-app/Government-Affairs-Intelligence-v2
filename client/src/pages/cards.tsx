@@ -32,7 +32,8 @@ export default function CardsPage() {
 
   const cardsQuery = useQuery<CardRow[]>({ queryKey: ["/api/cards"] });
   const { data: cards, isLoading, isError, refetch } = cardsQuery;
-  const { data: briefs, isLoading: briefsLoading } = useQuery<Brief[]>({ queryKey: ["/api/briefs"] });
+  const briefsQuery = useQuery<Brief[]>({ queryKey: ["/api/briefs"] });
+  const briefs = briefsQuery.data;
   const { data: firmClients } = useQuery<FirmClient[]>({ queryKey: ["/api/firm-clients"] });
 
   const clientName = useMemo(() => {
@@ -208,7 +209,17 @@ export default function CardsPage() {
           </div>
 
           <aside className="space-y-4">
-            <FromAnswers candidates={candidates} loading={briefsLoading} />
+            {/* Needs both lists: without the cards we can't tell which answers already have one. */}
+            <FromAnswers
+              candidates={candidates}
+              loading={briefsQuery.isLoading || isLoading}
+              failed={briefsQuery.isError || isError}
+              anyAnswers={(briefs ?? []).some((b) => b.status === "ready")}
+              onRetry={() => {
+                if (briefsQuery.isError) briefsQuery.refetch();
+                if (isError) refetch();
+              }}
+            />
             {hasCards && <LatestReplies cards={cards} />}
             <HowItWorks />
           </aside>
@@ -281,7 +292,19 @@ function ShareState({ card }: { card: TopicCard }) {
   return <span className="text-xs font-semibold text-muted-foreground">{card.revokedAt ? "Link stopped" : "Draft"}</span>;
 }
 
-function FromAnswers({ candidates, loading }: { candidates: Brief[]; loading: boolean }) {
+function FromAnswers({
+  candidates,
+  loading,
+  failed,
+  anyAnswers,
+  onRetry,
+}: {
+  candidates: Brief[];
+  loading: boolean;
+  failed: boolean;
+  anyAnswers: boolean;
+  onRetry: () => void;
+}) {
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const [making, setMaking] = useState<string | null>(null);
@@ -309,13 +332,21 @@ function FromAnswers({ candidates, loading }: { candidates: Brief[]; loading: bo
             <Skeleton key={i} className="h-12 w-full" />
           ))}
         </div>
+      ) : failed ? (
+        <div className="text-sm text-muted-foreground" role="alert">
+          <p>We couldn't load your recent answers.</p>
+          <Button variant="outline" size="sm" className="mt-2" onClick={onRetry} data-testid="button-retry-answers">
+            <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+            Try again
+          </Button>
+        </div>
       ) : candidates.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Every answer already has a card.{" "}
+          {anyAnswers ? "Every answer already has a card." : "Cards are made from answers, and you don't have one yet."}{" "}
           <Link href="/briefs" className="font-semibold text-[#078ACB] hover:underline">
-            Ask a new question
+            Ask {anyAnswers ? "a new" : "your first"} question
           </Link>{" "}
-          to make another.
+          to make {anyAnswers ? "another" : "one"}.
         </p>
       ) : (
         <ul className="divide-y">

@@ -94,9 +94,10 @@ export default function CardDetailPage() {
     onError: fail,
   });
 
-  if (isError && !card) {
-    // A 404 means the card was deleted (or belongs to another firm).
-    const gone = /^404\b/.test((error as Error | null)?.message ?? "");
+  // A 404 means the card was deleted (or belongs to another firm); show that
+  // even if an older copy is still cached from before the delete.
+  const gone = isError && /^404\b/.test((error as Error | null)?.message ?? "");
+  if (gone || (isError && !card)) {
     return (
       <PageShell>
         <Link href="/cards" className="mb-5 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
@@ -298,7 +299,9 @@ export default function CardDetailPage() {
               <span />
             )}
             <div className="flex items-center gap-3">
-              {dirty && <span className="text-sm text-muted-foreground" data-testid="text-unsaved">Unsaved changes</span>}
+              <span className="text-sm text-muted-foreground" role="status" aria-live="polite" data-testid="text-unsaved">
+                {dirty ? "Unsaved changes" : ""}
+              </span>
               <Button onClick={() => save.mutate()} disabled={!dirty || save.isPending} data-testid="button-save-card">
                 {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Save card
               </Button>
