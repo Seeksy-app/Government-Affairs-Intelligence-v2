@@ -369,6 +369,11 @@ export default function PredictionsPage() {
   useEffect(() => {
     setSelectedKey(null);
   }, [source, category.id]);
+  useEffect(() => {
+    // Forget a question that dropped out of the loaded results, so it can't
+    // pop open again if it comes back on a later refresh.
+    if (selectedKey && events && !events.some((e) => e.key === selectedKey)) setSelectedKey(null);
+  }, [events, selectedKey]);
 
   const filtersOn = q.length > 0 || (isPolitics && topic !== "all");
 

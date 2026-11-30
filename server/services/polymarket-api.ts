@@ -118,6 +118,7 @@ function normalize(event: GammaEvent, category: string): NormalizedMarket[] {
   const all = event.markets ?? [];
   const open = all.filter((m) => m.active !== false && !m.closed);
   const rows: NormalizedMarket[] = [];
+  const rawYes = new Map<NormalizedMarket, number>();
   for (const m of open) {
     const outcomes = parseList(m.outcomes);
     const prices = parseList(m.outcomePrices).map(num);
@@ -149,11 +150,14 @@ function normalize(event: GammaEvent, category: string): NormalizedMarket[] {
       source: "polymarket",
       url: `https://polymarket.com/event/${event.slug}`,
     });
+    rawYes.set(rows[rows.length - 1], prices[0]);
   }
   // Multi-outcome events (candidates, dates) keep their likeliest answers;
   // a 2028 nominee field can run to 128 names, most under 1%.
   const multiOutcome = open.length > 1 && open.every((m) => !!m.groupItemTitle);
-  return multiOutcome ? rows.sort((a, b) => b.yes_price - a.yes_price).slice(0, MAX_ANSWERS) : rows;
+  // Rank on the exact price, so trimming keeps the 0.6% long shot over the 0.4% one.
+  const exact = (r: NormalizedMarket) => rawYes.get(r) ?? r.yes_price / 100;
+  return multiOutcome ? rows.sort((a, b) => exact(b) - exact(a)).slice(0, MAX_ANSWERS) : rows;
 }
 
 /**

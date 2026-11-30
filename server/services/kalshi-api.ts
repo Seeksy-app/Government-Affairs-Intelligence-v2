@@ -7,6 +7,11 @@ const KALSHI_BASE_URL = "https://api.elections.kalshi.com/trade-api/v2";
 // every predictions-page category tab.
 const MARKETS_CACHE_TTL_MS = 5 * 60 * 1000;
 let allMarketsCache: { markets: KalshiMarket[]; fetchedAt: number; ttl: number } | null = null;
+// True while we're serving an older copy because the last crawl lost a page.
+let lastCrawlPartial = false;
+export function kalshiMarketsStale(): boolean {
+  return lastCrawlPartial;
+}
 // A crawl that lost a page is kept only briefly, so the next request retries.
 const PARTIAL_CACHE_TTL_MS = 60 * 1000;
 // Nested markets can outlive trading inside an open event; these are done.
@@ -433,6 +438,7 @@ class KalshiAPI {
       // try again in a minute.
       console.warn(`[Kalshi] Markets crawl incomplete; keeping the last full copy`);
       allMarketsCache = { ...allMarketsCache, fetchedAt: now, ttl: PARTIAL_CACHE_TTL_MS };
+      lastCrawlPartial = true;
       return allMarketsCache.markets;
     }
 
@@ -447,7 +453,13 @@ class KalshiAPI {
     );
 
     allMarketsCache = { markets: allMarkets, fetchedAt: now, ttl: complete ? MARKETS_CACHE_TTL_MS : PARTIAL_CACHE_TTL_MS };
+    lastCrawlPartial = !complete;
     return allMarkets;
+  }
+
+  /** True when the shared markets cache is an older copy kept after a failed crawl. */
+  isStale(): boolean {
+    return kalshiMarketsStale();
   }
 
   async searchPoliticalMarkets(limit: number = 200): Promise<KalshiMarket[]> {

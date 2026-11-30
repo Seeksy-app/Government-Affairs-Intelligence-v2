@@ -6035,7 +6035,8 @@ ${context ? `Context from recent research:\n${context}` : ""}`;
         };
       });
 
-      res.json({ markets: marketsWithImages, cursor: null });
+      // stale: Kalshi's last crawl lost a page, so these odds are our last full copy.
+      res.json({ markets: marketsWithImages, stale: kalshiApi.isStale(), cursor: null });
     } catch (error) {
       console.error("Error fetching Kalshi markets:", error);
       res.status(500).json({ message: "Failed to fetch markets" });
