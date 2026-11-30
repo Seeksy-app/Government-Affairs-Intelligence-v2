@@ -56,6 +56,14 @@ export default function SettingsPage() {
   const { data: userRole } = useQuery<UserRole>({ queryKey: ["/api/user/role"], enabled: !!user });
   const hasFirm = !!userRole?.clientId || !!userRole?.impersonatingClientId;
 
+  // Links like /settings#team land on that section once the sections render.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (!id || !userRole) return;
+    const t = window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: "start" }), 300);
+    return () => window.clearTimeout(t);
+  }, [userRole]);
+
   return (
     <PageShell>
       <PageHeader
