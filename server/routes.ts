@@ -10161,6 +10161,86 @@ Format your response with clear headers and bullet points. Be specific and data-
     return res.status(500).json({ message: fallback });
   };
 
+  // Security page (Nov 2026): who can get in, and what's reachable from
+  // outside the firm right now. Counts only — no names, emails or links.
+  app.get("/api/security/overview", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = await firmScope(req, res);
+      if (!clientId) return;
+      const { db } = await import("./db");
+      const { clients, clientUsers, firmInvites, clientPortals, topicCards, briefs } = await import("@shared/schema");
+      const { and, eq, gt, isNull, count } = await import("drizzle-orm");
+      const userId = getUserId(req)!;
+      const [team, invites, portals, cards, answers, membership, superAdmin, firm] = await Promise.all([
+        db
+          .select({ role: clientUsers.role, n: count() })
+          .from(clientUsers)
+          .where(eq(clientUsers.clientId, clientId))
+          .groupBy(clientUsers.role),
+        db
+          .select({ n: count() })
+          .from(firmInvites)
+          .where(
+            and(
+              eq(firmInvites.clientId, clientId),
+              isNull(firmInvites.acceptedAt),
+              isNull(firmInvites.revokedAt),
+              gt(firmInvites.expiresAt, new Date()),
+            ),
+          ),
+        db
+          .select({ isActive: clientPortals.isActive, n: count() })
+          .from(clientPortals)
+          .where(eq(clientPortals.clientId, clientId))
+          .groupBy(clientPortals.isActive),
+        db
+          .select({ n: count() })
+          .from(topicCards)
+          .where(and(eq(topicCards.clientId, clientId), eq(topicCards.status, "shared"), isNull(topicCards.revokedAt))),
+        db
+          .select({ n: count() })
+          .from(briefs)
+          .where(and(eq(briefs.clientId, clientId), eq(briefs.status, "ready"))),
+        storage.getClientUserByUserId(userId),
+        storage.getSuperAdminByUserId(userId),
+        db.select({ isActive: clients.isActive }).from(clients).where(eq(clients.id, clientId)).limit(1),
+      ]);
+      const members = team.reduce((s, r) => s + Number(r.n), 0);
+      const admins = team.filter((r) => r.role === "admin").reduce((s, r) => s + Number(r.n), 0);
+      // The public portal route also needs the firm itself to be active.
+      const firmActive = !!firm[0]?.isActive;
+      const portalsLive = firmActive ? portals.filter((r) => r.isActive).reduce((s, r) => s + Number(r.n), 0) : 0;
+      const portalsTotal = portals.reduce((s, r) => s + Number(r.n), 0);
+      // When this sign-in ends: the session cookie, capped for password
+      // sign-ins by the fixed deadline isAuthenticated enforces.
+      const cookieExpires = (req.session as any)?.cookie?.expires;
+      let endsAt = cookieExpires ? new Date(cookieExpires).getTime() : null;
+      const sessionUser = req.user as any;
+      if (sessionUser?.claims?.sub && !sessionUser.refresh_token && typeof sessionUser.expires_at === "number") {
+        const deadline = sessionUser.expires_at * 1000;
+        endsAt = endsAt === null ? deadline : Math.min(endsAt, deadline);
+      }
+      res.json({
+        team: {
+          members,
+          admins,
+          pendingInvites: Number(invites[0]?.n ?? 0),
+          canManage: (membership?.clientId === clientId && membership.role === "admin") || !!superAdmin,
+        },
+        sharing: {
+          portalsLive,
+          portalsTotal,
+          cardsShared: Number(cards[0]?.n ?? 0),
+          answerLinks: Number(answers[0]?.n ?? 0),
+        },
+        session: { expiresAt: endsAt !== null && Number.isFinite(endsAt) ? new Date(endsAt).toISOString() : null },
+      });
+    } catch (err) {
+      console.error("GET /api/security/overview error:", err);
+      res.status(500).json({ message: "Couldn't load your firm's security summary." });
+    }
+  });
+
   app.get("/api/team", isAuthenticated, async (req, res) => {
     try {
       const clientId = await firmScope(req, res);
@@ -10811,8 +10891,9 @@ Format your response with clear headers and bullet points. Be specific and data-
         .where(eq(briefSources.briefId, brief.id))
         .orderBy(briefSources.citationNumber);
 
-      // Strip internal fields before returning
-      const { clientId, createdByUserId, generationError, ...publicBrief } = brief as any;
+      // Strip internal fields before returning. clientContext is the firm's
+      // private note about its client (the public page never shows it).
+      const { clientId, createdByUserId, generationError, clientContext, ...publicBrief } = brief as any;
 
       res.json({ ...publicBrief, sources });
     } catch (err: any) {

@@ -25,9 +25,10 @@
     path:     { name: "Path Finder", desc: "Warm paths", line: L('<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>') },
     influence:{ name: "Bill Influence", desc: "Who's behind a bill", line: L('<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>') },
     access:   { name: "Access Map", desc: "Reach a member", line: L('<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>') },
+    security: { name: "Security", desc: "How your data is protected", line: L('<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><rect x="9" y="11" width="6" height="5" rx="1"/><path d="M10 11V9.5a2 2 0 0 1 4 0V11"/>') },
     grid:     { name: "Power Grid", desc: "Member overview", line: L('<path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/>') }
   };
-  const MAIN = ["today", "news", "press", "markets", "worried", "cards", "assistant", "people", "strategy", "research", "bills", "hearings", "help"];
+  const MAIN = ["today", "news", "press", "markets", "worried", "cards", "assistant", "people", "strategy", "research", "bills", "hearings", "help", "security"];
   const STRAT = ["pipeline", "path", "influence", "access", "grid"];
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const targets = {}; Object.keys(ICONS).forEach((k) => (targets[k] = []));
@@ -295,6 +296,25 @@
       const cone = cyl(0.52, 0.0, 1.05, M.primary, 48); g.add(at(cone, 0, -0.3, 0));
       g.add(at(sph(0.24, M.light), 0, 0.42, 0.45));
       return g;
+    },
+    security() {
+      const g = new T.Group();
+      const s = new T.Shape();
+      s.moveTo(0, 1.05);
+      s.quadraticCurveTo(0.45, 0.84, 0.92, 0.82);
+      s.lineTo(0.92, 0.05);
+      s.quadraticCurveTo(0.88, -0.72, 0, -1.12);
+      s.quadraticCurveTo(-0.88, -0.72, -0.92, 0.05);
+      s.lineTo(-0.92, 0.82);
+      s.quadraticCurveTo(-0.45, 0.84, 0, 1.05);
+      g.add(new T.Mesh(ext(s, 0.36, 0.08), M.primary));
+      // Padlock on the face of the shield
+      g.add(at(rbox(0.82, 0.64, 0.24, M.light, 0.1), 0, -0.24, 0.38));
+      const shackle = torus(0.25, 0.075, M.dark, Math.PI); g.add(at(shackle, 0, 0.2, 0.38));
+      [-0.25, 0.25].forEach((x) => g.add(at(cyl(0.075, 0.075, 0.14, M.dark, 20), x, 0.13, 0.38)));
+      const hole = cyl(0.085, 0.085, 0.05, M.accent, 24); hole.rotation.x = Math.PI / 2; g.add(at(hole, 0, -0.18, 0.51));
+      g.add(at(rbox(0.07, 0.2, 0.04, M.accent, 0.03), 0, -0.32, 0.51));
+      g.position.y = 0.02; return g;
     },
     grid() {
       const g = new T.Group();
