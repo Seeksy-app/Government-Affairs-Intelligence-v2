@@ -205,7 +205,7 @@ export default function MattersPage() {
           </Button>
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3" data-testid="matters-grid">
+        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr))]" data-testid="matters-grid">
           {visible.map((m) => (
             <ProjectTile key={m.id} matter={m} onDelete={() => setPendingDelete(m)} />
           ))}
@@ -362,9 +362,9 @@ function ProjectTile({ matter: m, onDelete }: { matter: MatterRow; onDelete: () 
 
         <div className="min-h-4 flex-1" />
 
-        <div className="mt-4 flex items-center justify-between gap-3 border-t pt-3">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t pt-3">
           {typeof m.docCount === "number" ? (
-            <div className="flex items-center gap-4 text-sm text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
               <span className="flex items-center gap-1.5" data-testid={`text-matter-docs-${m.id}`}>
                 <FileText className="h-4 w-4" />
                 <span className="font-semibold tabular-nums text-foreground">{m.docCount}</span>
@@ -379,7 +379,7 @@ function ProjectTile({ matter: m, onDelete }: { matter: MatterRow; onDelete: () 
           ) : (
             <span className="text-sm text-muted-foreground">Research folder</span>
           )}
-          <div className="relative z-10 flex items-center gap-1">
+          <div className="relative z-10 ml-auto flex items-center gap-1">
             <Button
               variant="ghost"
               size="icon"
@@ -450,7 +450,7 @@ function ProjectGridSkeleton() {
   return (
     <div className="space-y-4" aria-busy="true" aria-label="Loading projects">
       <Skeleton className="h-9 w-full rounded-md" />
-      <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+      <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr))]">
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className="rounded-xl border bg-card p-5 shadow-sm">
             <div className="flex items-start gap-3">
