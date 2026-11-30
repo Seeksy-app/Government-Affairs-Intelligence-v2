@@ -34,6 +34,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { LucideIcon } from "lucide-react";
+import { Link } from "wouter";
+import { openAIChat } from "@/components/global-ai-chat";
+import { friendlyError } from "@/lib/api-errors";
+import { trackedBillLabel, trackedBillUrl } from "@shared/bill-label";
 import type { ReactNode } from "react";
 
 const STRATEGY_3D: Partial<Record<string, Icon3DName>> = {
@@ -1130,146 +1134,454 @@ function StrategyKanbanBoard({
   );
 }
 
-function BillInfluenceView() {
-  const [billSearch, setBillSearch] = useState("");
-  const [selectedBillId, setSelectedBillId] = useState<string | null>(null);
-  const [selectedBillLabel, setSelectedBillLabel] = useState("");
-  const { toast } = useToast();
+// ── Shared helpers for Path Finder and Bill Influence ─────────────────────
 
-  const { data: billResults, isLoading: searchingBills } = useQuery<any[]>({
-    queryKey: ["/api/strategy/bill-search", billSearch],
+type SourceLink = { url: string; title: string | null };
+type PlanStep = { title: string; body: string };
+
+/** Split the model's "1. **Title.** Body" plan into an overview and steps. */
+function parsePlan(text: string): { intro: string[]; steps: PlanStep[] } {
+  const intro: string[] = [];
+  const steps: PlanStep[] = [];
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/^#+\s*/, "").trim();
+    if (!line) continue;
+    const m = line.match(/^(\d+)[.)]\s+(.*)$/);
+    if (m) {
+      const t = m[2].match(/^\*\*(.+?)\*\*[:.]?\s*(.*)$/);
+      steps.push(t ? { title: t[1].replace(/[.:]$/, ""), body: t[2] } : { title: "", body: m[2] });
+    } else if (steps.length > 0) {
+      const last = steps[steps.length - 1];
+      last.body = `${last.body} ${line.replace(/^[-*•]\s*/, "")}`.trim();
+    } else {
+      intro.push(line);
+    }
+  }
+  return { intro, steps };
+}
+
+/** Bold (**x**) and citations ([n]) → clickable source numbers. */
+function renderRich(text: string, sources: SourceLink[]) {
+  return text.split(/(\*\*[^*]+\*\*|\[\d+\])/).map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**")) return <strong key={i}>{part.slice(2, -2)}</strong>;
+    const c = part.match(/^\[(\d+)\]$/);
+    if (c) {
+      const src = sources[Number(c[1]) - 1];
+      if (!src) return null;
+      return (
+        <a
+          key={i}
+          href={src.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded bg-primary/10 px-1 align-super text-[10px] font-bold text-primary no-underline hover:bg-primary/20"
+          title={src.title || hostOf(src.url)}
+          aria-label={`Source ${c[1]}: ${src.title || hostOf(src.url)} (opens in a new tab)`}
+        >
+          {c[1]}
+        </a>
+      );
+    }
+    return part;
+  });
+}
+
+const stripCitations = (s: string) => s.replace(/\s*\[\d+\]/g, "").replace(/\*\*/g, "");
+
+function hostOf(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+// People ("Rep. Lloyd Smucker") and bills ("Workforce Reentry Act (H.R. 1633)")
+// named in a step become one-click next actions.
+const PERSON_RE = /\b(Rep\.|Sen\.|Senator|Representative|Del\.)\s+([A-Z][\w'’.-]+(?:\s+[A-Z][\w'’.-]+){0,2})/g;
+const BILL_RE = /\b((?:[A-Z][\w'’-]*\s+){1,7}Act)(?:\s+of\s+\d{4})?(?:\s*\((H\.\s?R\.|S\.)\s*(\d+)\))?/g;
+
+function entitiesIn(text: string) {
+  const people = new Map<string, string>();
+  for (const m of Array.from(text.matchAll(PERSON_RE))) {
+    const name = m[2].replace(/[.,]$/, "");
+    const prefix = m[1].startsWith("Sen") ? "Sen." : m[1] === "Del." ? "Del." : "Rep.";
+    people.set(name, `${prefix} ${name}`);
+  }
+  const bills = new Map<string, string>();
+  for (const m of Array.from(text.matchAll(BILL_RE))) {
+    const name = m[1].replace(/^(The|A|An|Use|Under|Through|Support|Back)\s+/, "").trim();
+    if (name.split(" ").length < 2) continue;
+    bills.set(name, m[2] && m[3] ? `${m[2].replace(/\s/g, "")} ${m[3]}` : name);
+  }
+  return {
+    people: Array.from(people.entries()).slice(0, 2).map(([name, label]) => ({ name, label })),
+    bills: Array.from(bills.entries()).slice(0, 1).map(([name, query]) => ({ name, query })),
+  };
+}
+
+// Saved Path Finder / Access Map searches, per firm.
+function useSavedViews(view: string) {
+  const { toast } = useToast();
+  const { data: savedViews } = useQuery<Array<{ id: string; name: string; params: any }>>({
+    queryKey: ["/api/strategy/saved-views", view],
     queryFn: async () => {
-      if (!billSearch || billSearch.length < 2) return [];
-      const res = await fetch(`/api/strategy/bill-search?q=${encodeURIComponent(billSearch)}`, { credentials: "include" });
+      const res = await fetch(`/api/strategy/saved-views?view=${encodeURIComponent(view)}`, { credentials: "include" });
       if (!res.ok) return [];
       return res.json();
     },
-    enabled: billSearch.length >= 2,
-    staleTime: 30000,
+    staleTime: 10000,
   });
+  const save = useMutation({
+    mutationFn: async ({ name, params }: { name: string; params: Record<string, unknown> }) =>
+      (await apiRequest("POST", "/api/strategy/saved-views", { view, name, params })).json(),
+    onSuccess: (_d, v) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/strategy/saved-views", view] });
+      toast({ title: `Saved "${v.name}"`, description: "It's in the Saved list above the search box." });
+    },
+    onError: (error: Error) => toast({ title: "Couldn't save", description: error.message, variant: "destructive" }),
+  });
+  const remove = useMutation({
+    mutationFn: async (id: string) => apiRequest("DELETE", `/api/strategy/saved-views/${id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/strategy/saved-views", view] }),
+  });
+  return { savedViews, save, remove };
+}
 
-  const { data: billInfluence, isLoading: loadingInfluence } = useQuery<{
-    staffers: any[];
-    aiStrategy: string;
-  }>({
-    queryKey: ["/api/strategy/bill-influence", selectedBillId],
+type CongressBillResult = {
+  congress: number;
+  type: string;
+  number: number | string;
+  title: string;
+  latestAction?: { actionDate?: string; text?: string };
+  sponsors?: Array<{ fullName?: string; firstName?: string; lastName?: string; party?: string; state?: string }>;
+};
+
+const billLabel = (b: { type: string; number: number | string }) =>
+  trackedBillLabel({ congress: 0, billType: b.type.toLowerCase(), billNumber: Number(b.number) });
+
+/** "Lloyd Smucker" — the form the staff directory uses for member names. */
+function sponsorName(b: CongressBillResult): { search: string; label: string } | null {
+  const s = b.sponsors?.[0];
+  if (!s) return null;
+  const plain = s.firstName && s.lastName ? `${s.firstName} ${s.lastName}` : (s.fullName || "").replace(/^(Rep|Sen|Del)\.\s*/, "").replace(/\s*\[.*\]$/, "");
+  const chamberPrefix = /^Sen\./.test(s.fullName || "") ? "Sen." : "Rep.";
+  const tag = s.party && s.state ? ` (${s.party}-${s.state})` : "";
+  return { search: plain, label: `${chamberPrefix} ${plain}${tag}` };
+}
+
+function BillInfluenceView({ prefill, onMapPath }: { prefill?: string | null; onMapPath: (target: string) => void }) {
+  const [billSearch, setBillSearch] = useState(prefill ?? "");
+  const [term, setTerm] = useState(prefill?.trim() ?? "");
+  const [selected, setSelected] = useState<CongressBillResult | null>(null);
+
+  useEffect(() => {
+    if (prefill) {
+      setBillSearch(prefill);
+      setTerm(prefill.trim());
+      setSelected(null);
+    }
+  }, [prefill]);
+
+  // Wait for a pause in typing: each search reads Congress.gov and GovInfo.
+  useEffect(() => {
+    const t = setTimeout(() => setTerm(billSearch.trim()), 450);
+    return () => clearTimeout(t);
+  }, [billSearch]);
+
+  const searchQuery = useQuery<CongressBillResult[]>({
+    queryKey: ["/api/strategy/bill-search", term],
     queryFn: async () => {
-      const res = await fetch(`/api/strategy/bill-influence?billId=${encodeURIComponent(selectedBillId!)}&billLabel=${encodeURIComponent(selectedBillLabel)}`, { credentials: "include" });
+      const res = await fetch(`/api/strategy/bill-search?q=${encodeURIComponent(term)}`, { credentials: "include" });
+      if (!res.ok) throw new Error("search failed");
+      return res.json();
+    },
+    enabled: term.length >= 2 && !selected,
+    staleTime: 60000,
+  });
+  const results = searchQuery.data ?? [];
+  const typing = billSearch.trim() !== term;
+
+  const selectedId = selected ? `${selected.type}${selected.number}` : null;
+  const influenceQuery = useQuery<{ staffers: any[]; aiStrategy: string }>({
+    queryKey: ["/api/strategy/bill-influence", selectedId],
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/strategy/bill-influence?billId=${encodeURIComponent(String(selected!.number))}&billLabel=${encodeURIComponent(selected!.title)}`,
+        { credentials: "include" },
+      );
       if (!res.ok) throw new Error("Failed to fetch influence data");
       return res.json();
     },
-    enabled: !!selectedBillId,
+    enabled: !!selected,
     staleTime: 60000,
   });
 
+  const sponsor = selected ? sponsorName(selected) : null;
+  const officeQuery = useQuery<{ staffers: LegistormStaffer[] }>({
+    queryKey: ["/api/legistorm/staffers", "sponsor-office", sponsor?.search],
+    queryFn: async () => {
+      const res = await fetch(`/api/legistorm/staffers?q=${encodeURIComponent(sponsor!.search)}&limit=40`, { credentials: "include" });
+      if (!res.ok) throw new Error("staff search failed");
+      return res.json();
+    },
+    enabled: !!sponsor?.search,
+    staleTime: 300000,
+  });
+  const officeStaff = useMemo(
+    () =>
+      (officeQuery.data?.staffers ?? [])
+        .filter((s) => (s.currentMemberName || "").toLowerCase() === sponsor?.search.toLowerCase())
+        .sort((a, b) => getInfluenceScore(b.currentTitle || "").score - getInfluenceScore(a.currentTitle || "").score)
+        .slice(0, 6),
+    [officeQuery.data, sponsor?.search],
+  );
+
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold" data-testid="text-bill-influence-title">Bill Influence Map</h2>
-        <p className="text-sm text-muted-foreground">See who worked on a bill and find the best paths to influence its outcome</p>
+      <ToolIntro
+        title="Bill Influence"
+        testId="text-bill-influence-title"
+        what="Pick a bill to see who's behind it, the sponsor's senior staff, and the people your firm has linked to it."
+        how="Search by name, topic or number: Workforce Reentry Act, reentry, or H.R. 1633."
+      />
+
+      <div className="rounded-xl border bg-card p-4 shadow-sm">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Bill name, topic or number"
+            value={billSearch}
+            onChange={(e) => {
+              setBillSearch(e.target.value);
+              setSelected(null);
+            }}
+            className="h-11 pl-9 text-[15px]"
+            data-testid="input-bill-search"
+          />
+          {(typing || searchQuery.isFetching) && term.length >= 2 && !selected && (
+            <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" aria-label="Searching" />
+          )}
+        </div>
+
+        {!selected && term.length >= 2 && !typing && (
+          <div className="mt-3">
+            {searchQuery.isLoading ? (
+              <div className="space-y-2">
+                {[0, 1, 2].map((i) => (
+                  <Skeleton key={i} className="h-14 w-full rounded-lg" />
+                ))}
+              </div>
+            ) : searchQuery.isError ? (
+              <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+                The bill search didn't answer just now. Try again in a moment.
+              </p>
+            ) : results.length === 0 ? (
+              <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="text-bill-no-match">
+                No bills in this Congress match "{term}". Try fewer words, or a number like H.R. 1633.
+              </p>
+            ) : (
+              <ul className="divide-y overflow-hidden rounded-lg border">
+                {results.map((b, idx) => {
+                  const sp = sponsorName(b);
+                  return (
+                    <li key={`${b.type}${b.number}`}>
+                      <button
+                        type="button"
+                        className="flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-muted/50"
+                        onClick={() => {
+                          setSelected(b);
+                          setBillSearch(b.title);
+                        }}
+                        data-testid={`button-select-bill-${idx}`}
+                      >
+                        <span className="mt-0.5 shrink-0 rounded-md border px-1.5 py-0.5 text-xs font-bold tabular-nums">{billLabel(b)}</span>
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold text-foreground">{b.title}</span>
+                          <span className="block text-xs text-muted-foreground">
+                            {sp ? `Sponsor: ${sp.label}` : `${b.congress}th Congress`}
+                            {b.latestAction?.text ? ` · ${b.latestAction.text.slice(0, 90)}` : ""}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
 
-      <Card>
-        <CardContent className="p-4">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Search bills by number or keyword (e.g., HR 1234, infrastructure)..."
-              value={billSearch}
-              onChange={(e) => { setBillSearch(e.target.value); setSelectedBillId(null); }}
-              className="pl-9"
-              data-testid="input-bill-search"
-            />
-          </div>
-          {billResults && billResults.length > 0 && !selectedBillId && (
-            <div className="border rounded-md mt-3 max-h-60 overflow-auto">
-              {billResults.map((b: any, idx: number) => (
-                <button
-                  key={idx}
-                  className="w-full text-left px-4 py-3 hover-elevate border-b last:border-b-0"
-                  onClick={() => {
-                    setSelectedBillId(b.billId || b.number);
-                    setSelectedBillLabel(b.title || b.number);
-                    setBillSearch(b.title || b.number);
-                  }}
-                  data-testid={`button-select-bill-${idx}`}
+      {selected && (
+        <div className="space-y-4">
+          <div className="rounded-xl border bg-card p-5 shadow-sm" data-testid="card-selected-bill">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-bold uppercase tracking-[0.08em] text-primary">
+                  {billLabel(selected)} · {selected.congress}th Congress
+                </p>
+                <h3 className="mt-1 text-xl font-bold tracking-tight text-foreground">{selected.title}</h3>
+                {sponsor && <p className="mt-1 text-sm text-foreground/80">Sponsor: {sponsor.label}</p>}
+                {selected.latestAction?.text && (
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Latest: {selected.latestAction.text}
+                    {selected.latestAction.actionDate ? ` (${selected.latestAction.actionDate})` : ""}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {sponsor && (
+                <Button onClick={() => onMapPath(sponsor.search)} data-testid="button-map-sponsor">
+                  <Target className="mr-1.5 h-4 w-4" />
+                  Map a path to {sponsor.label.replace(/\s*\(.*\)$/, "")}
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                onClick={() =>
+                  openAIChat(
+                    `Who should I talk to about ${billLabel(selected)}, the ${selected.title}? Give me the sponsor and cosponsors, the committee it sits in and its key staff, and the outside groups backing or opposing it.`,
+                  )
+                }
+              >
+                <Sparkles className="mr-1.5 h-4 w-4" />
+                Who else should I talk to?
+              </Button>
+              <Button variant="ghost" asChild>
+                <a
+                  href={trackedBillUrl({ congress: selected.congress, billType: selected.type.toLowerCase(), billNumber: Number(selected.number) })}
+                  target="_blank"
+                  rel="noopener noreferrer"
                 >
-                  <p className="text-sm font-medium">{b.type?.toUpperCase()}.{b.number} - {b.title}</p>
-                  <p className="text-xs text-muted-foreground">Congress {b.congress}</p>
-                </button>
-              ))}
+                  Congress.gov
+                  <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
+                </a>
+              </Button>
             </div>
-          )}
-        </CardContent>
-      </Card>
+          </div>
 
-      {selectedBillId && (
-        <>
-          {loadingInfluence ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {[...Array(4)].map((_, i) => (<Card key={i}><CardContent className="p-4"><Skeleton className="h-24 w-full" /></CardContent></Card>))}
-            </div>
-          ) : (
-            <>
-              <h3 className="font-semibold text-lg">{selectedBillLabel}</h3>
-
-              {billInfluence?.staffers && billInfluence.staffers.length > 0 ? (
-                <div className="space-y-4">
-                  <h4 className="font-medium text-sm text-muted-foreground">Connected Staffers ({billInfluence.staffers.length})</h4>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {billInfluence.staffers.map((s: any, idx: number) => (
-                      <Card key={idx} data-testid={`card-bill-staffer-${idx}`}>
-                        <CardContent className="p-4">
-                          <p className="font-medium text-sm">{s.stafferName}</p>
-                          <p className="text-xs text-muted-foreground">{s.positionTitle}</p>
-                          {s.role && <Badge variant="secondary" className="text-xs mt-1">{s.role}</Badge>}
-                          {s.positionMemberName && (
-                            <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
-                              <User className="h-3 w-3" /> {s.positionMemberName}
-                            </p>
-                          )}
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </div>
+          {sponsor && (
+            <section>
+              <SectionHeader
+                title="The sponsor's senior staff"
+                count={officeQuery.data ? officeStaff.length : null}
+                description="Usually the fastest way in. From our saved staff directory (March 2026)."
+              />
+              {officeQuery.isLoading ? (
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {[0, 1, 2].map((i) => (
+                    <Skeleton key={i} className="h-20 w-full rounded-xl" />
+                  ))}
                 </div>
+              ) : officeStaff.length === 0 ? (
+                <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+                  We don't have staff on file for this office. Map a path to the sponsor to see other routes in.
+                </p>
               ) : (
-                <Card>
-                  <EmptyState
-                    icon={FileText}
-                    title="No staffer connections found for this bill yet"
-                    description="Use Bill Mapping to connect staffers to bills"
-                  />
-                </Card>
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {officeStaff.map((s) => {
+                    const inf = getInfluenceScore(s.currentTitle || "");
+                    return (
+                      <div key={s.legistormId} className="flex items-start gap-3 rounded-xl border bg-card p-4 shadow-sm">
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${inf.pillClass}`}>{inf.label}</span>
+                        <div className="min-w-0">
+                          <Link href={`/staffers?staffer=${s.legistormId}`} className="font-semibold text-foreground hover:underline">
+                            {s.fullName}
+                          </Link>
+                          <p className="text-xs text-muted-foreground">{s.currentTitle}</p>
+                          {s.email && (
+                            <a href={`mailto:${s.email}`} className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+                              <Mail className="h-3 w-3" />
+                              {s.email}
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
-
-              {billInfluence?.aiStrategy && (
-                <Card>
-                  <CardHeader className="p-5 pb-3">
-                    <CardTitle className="text-base font-semibold">
-                      Influence Strategy
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="p-5 pt-0">
-                    <div className="text-sm whitespace-pre-wrap" data-testid="text-bill-ai-strategy">{renderMarkdown(billInfluence.aiStrategy)}</div>
-                  </CardContent>
-                </Card>
-              )}
-            </>
+            </section>
           )}
-        </>
+
+          <section>
+            <SectionHeader
+              title="Staff your firm has linked to this bill"
+              count={influenceQuery.data ? influenceQuery.data.staffers.length : null}
+            />
+            {influenceQuery.isLoading ? (
+              <Skeleton className="h-20 w-full rounded-xl" />
+            ) : influenceQuery.isError ? (
+              <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">We couldn't load your firm's links just now.</p>
+            ) : (influenceQuery.data?.staffers.length ?? 0) === 0 ? (
+              <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+                None yet. When your team links staffers to bills on{" "}
+                <Link href="/bill-mapping" className="font-semibold text-primary hover:underline">
+                  Bill Mapping
+                </Link>
+                , they show here.
+              </p>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {influenceQuery.data!.staffers.map((s: any, idx: number) => (
+                  <div key={idx} className="rounded-xl border bg-card p-4 shadow-sm" data-testid={`card-bill-staffer-${idx}`}>
+                    <p className="text-sm font-semibold">{s.stafferName}</p>
+                    <p className="text-xs text-muted-foreground">{s.positionTitle}</p>
+                    {s.role && <Badge variant="secondary" className="mt-1 text-xs">{s.role}</Badge>}
+                    {s.positionMemberName && (
+                      <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+                        <User className="h-3 w-3" /> {s.positionMemberName}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            {influenceQuery.data?.aiStrategy && (
+              <div className="mt-3 rounded-xl border bg-card p-5 text-[15px] leading-relaxed shadow-sm" data-testid="text-bill-ai-strategy">
+                <p className="mb-2 font-semibold">How to use these links</p>
+                <div className="whitespace-pre-wrap">{renderMarkdown(influenceQuery.data.aiStrategy)}</div>
+              </div>
+            )}
+          </section>
+        </div>
       )}
     </div>
   );
 }
 
-function NetworkPathFinder({ prefill }: { prefill?: string | null }) {
+/** Plain-language header for each Strategy Board tool: what it is, how to use it. */
+function ToolIntro({ title, what, how, testId }: { title: string; what: string; how?: string; testId?: string }) {
+  return (
+    <div>
+      <h2 className="text-lg font-semibold" data-testid={testId}>
+        {title}
+      </h2>
+      <p className="text-sm text-foreground/80">{what}</p>
+      {how && <p className="mt-0.5 text-sm text-muted-foreground">{how}</p>}
+    </div>
+  );
+}
+
+function NetworkPathFinder({
+  prefill,
+  onLookUpBill,
+  onOpenPipeline,
+}: {
+  prefill?: string | null;
+  onLookUpBill: (query: string) => void;
+  onOpenPipeline: () => void;
+}) {
   const [targetInput, setTargetInput] = useState("");
+  const [searched, setSearched] = useState("");
   const [pathResult, setPathResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
+  const { savedViews, save, remove } = useSavedViews("pathfinder");
+  const { data: boards } = useBoards();
 
-  // Arriving from a strategy's "Map your path" step: run the search directly.
   useEffect(() => {
     if (prefill) {
       setTargetInput(prefill);
@@ -1281,6 +1593,7 @@ function NetworkPathFinder({ prefill }: { prefill?: string | null }) {
   const findPath = async (targetOverride?: string) => {
     const target = (targetOverride ?? targetInput).trim();
     if (!target) return;
+    if (targetOverride) setTargetInput(targetOverride);
     setLoading(true);
     try {
       const res = await fetch(`/api/strategy/find-path`, {
@@ -1289,84 +1602,253 @@ function NetworkPathFinder({ prefill }: { prefill?: string | null }) {
         credentials: "include",
         body: JSON.stringify({ target }),
       });
-      if (!res.ok) throw new Error("Failed to find path");
-      const data = await res.json();
-      setPathResult(data);
+      if (!res.ok) throw new Error("We couldn't map a path just now. Try again in a moment.");
+      setPathResult(await res.json());
+      setSearched(target);
     } catch (err: any) {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: "No path yet", description: err.message, variant: "destructive" });
     } finally {
       setLoading(false);
     }
   };
 
+  const plan = useMemo(() => parsePlan(pathResult?.aiRecommendation || ""), [pathResult]);
+  const sources: SourceLink[] = pathResult?.sources ?? [];
+  const alreadySaved = savedViews?.some((v) => v.name === searched) ?? false;
+
+  const addToStrategy = useMutation({
+    mutationFn: async (board: StrategyBoard) => {
+      const name = searched.length > 90 ? `${searched.slice(0, 87).trimEnd()}…` : searched;
+      const notes = plan.steps.length
+        ? `Path Finder plan:\n${plan.steps.map((s, i) => `${i + 1}. ${stripCitations(s.title || s.body)}`).join("\n")}`
+        : undefined;
+      await apiRequest("POST", `/api/strategy/boards/${board.id}/cards`, {
+        entityType: "goal",
+        entityId: `pathfinder:${name.toLowerCase()}`.slice(0, 200),
+        entityName: name,
+        entityMeta: { title: "From Path Finder" },
+        stage: "Identify",
+        notes,
+      });
+      return board;
+    },
+    onSuccess: (board) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/strategy/boards", board.id, "cards"] });
+      toast({ title: `Added to ${board.name}`, description: "It's in the Identify column, with these steps in its notes." });
+    },
+    onError: (error: Error) => toast({ title: "Couldn't add it", description: friendlyError(error), variant: "destructive" }),
+  });
+
+  const askHow = (step: PlanStep) =>
+    openAIChat(
+      `I'm working on: "${searched}". One step in my plan is: "${stripCitations(`${step.title}. ${step.body}`)}" Walk me through doing it: exactly who to contact (names, offices and emails from the staff directory where you have them), and a short first message I could send.`,
+    );
+
+  const hasAnything =
+    !!pathResult &&
+    (plan.steps.length > 0 ||
+      plan.intro.length > 0 ||
+      pathResult.networkPaths?.length ||
+      pathResult.directStaffers?.length ||
+      pathResult.committeeConnections?.length);
+
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold" data-testid="text-pathfinder-title">Network Path Finder</h2>
-        <p className="text-sm text-muted-foreground">Find the shortest path to reach a target through your network of contacts and staffers</p>
-      </div>
-
-      <SavedViewsBar
-        view="pathfinder"
-        currentName={targetInput.trim()}
-        currentParams={pathResult && targetInput.trim() ? { target: targetInput.trim() } : null}
-        onLoad={(p) => {
-          setTargetInput(p.target);
-          findPath(p.target);
-        }}
+      <ToolIntro
+        title="Path Finder"
+        testId="text-pathfinder-title"
+        what="Tell us who you need to reach, or what you're trying to do, and we lay out the route: warm introductions through people your firm knows, the right staff, and a step-by-step plan."
       />
 
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="relative flex-1 min-w-0">
-              <Target className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Who do you need access to? (e.g., Senator Warren, Energy Committee Chair)"
-                value={targetInput}
-                onChange={(e) => setTargetInput(e.target.value)}
-                className="pl-9"
-                onKeyDown={(e) => e.key === "Enter" && findPath()}
-                data-testid="input-pathfinder-target"
-              />
-            </div>
-            <Button onClick={() => findPath()} disabled={loading || !targetInput.trim()} data-testid="button-find-path">
-              {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Search className="h-4 w-4 mr-2" />}
-              Find Path
-            </Button>
+      <div className="rounded-xl border bg-card p-4 shadow-sm">
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <div className="relative min-w-0 flex-1">
+            <Target className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Who do you need to reach? e.g. Rep. Lloyd Smucker, or the Education and Workforce Committee"
+              value={targetInput}
+              onChange={(e) => setTargetInput(e.target.value)}
+              className="h-11 pl-9 text-[15px]"
+              onKeyDown={(e) => e.key === "Enter" && findPath()}
+              data-testid="input-pathfinder-target"
+            />
           </div>
-        </CardContent>
-      </Card>
+          <Button className="h-11" onClick={() => findPath()} disabled={loading || !targetInput.trim()} data-testid="button-find-path">
+            {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}
+            Find path
+          </Button>
+        </div>
+        {(savedViews?.length ?? 0) > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-muted-foreground">Saved:</span>
+            {savedViews!.map((v) => (
+              <Badge
+                key={v.id}
+                variant="outline"
+                className="cursor-pointer gap-1.5 py-1 pl-2.5 pr-1.5 hover-elevate"
+                onClick={() => findPath(v.params?.target)}
+                data-testid={`saved-view-${v.id}`}
+              >
+                {v.name}
+                <button
+                  type="button"
+                  className="opacity-50 hover:opacity-100"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    remove.mutate(v.id);
+                  }}
+                  aria-label={`Delete saved search ${v.name}`}
+                  data-testid={`delete-saved-view-${v.id}`}
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              </Badge>
+            ))}
+          </div>
+        )}
+      </div>
 
       {loading && (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-            <Loader2 className="h-5 w-5 animate-spin text-primary mb-3" />
-            <p className="text-sm text-muted-foreground">Mapping connections to this office…</p>
-          </CardContent>
-        </Card>
+        <div className="space-y-3" aria-live="polite">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin text-primary" />
+            Mapping the route: your contacts, the office's staff, and current reporting…
+          </div>
+          <Skeleton className="h-28 w-full rounded-xl" />
+          <div className="grid gap-3 md:grid-cols-2">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-32 w-full rounded-xl" />
+            ))}
+          </div>
+        </div>
       )}
 
-      {pathResult && !loading && (
+      {pathResult && !loading && !hasAnything && (
+        <div className="rounded-xl border bg-card shadow-sm">
+          <EmptyState
+            icon={Network}
+            title="No route found yet"
+            description="Try a member's full name (Rep. Lloyd Smucker), their office, or a committee."
+          />
+        </div>
+      )}
+
+      {pathResult && !loading && hasAnything && (
         <div className="space-y-4">
-          {pathResult.aiRecommendation && (
-            <Card className="border-primary/20 bg-primary/5">
-              <CardHeader className="p-5 pb-3">
-                <CardTitle className="text-base font-semibold">
-                  Recommended Approach
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-5 pt-0">
-                <div className="text-sm whitespace-pre-wrap" data-testid="text-path-ai-recommendation">
-                  {pathResult.aiRecommendation.split("\n").map((line: string, lineIdx: number) => (
-                    <span key={lineIdx}>
-                      {renderMarkdown(line)}
-                      {lineIdx < pathResult.aiRecommendation.split("\n").length - 1 && "\n"}
-                    </span>
+          <div className="rounded-xl border bg-card p-5 shadow-sm" data-testid="card-path-summary">
+            <p className="text-xs font-bold uppercase tracking-[0.08em] text-primary">Your path</p>
+            <h3 className="mt-1 text-xl font-bold leading-snug tracking-tight text-foreground">{searched}</h3>
+            {plan.intro.length > 0 && (
+              <p className="mt-2 text-[15px] leading-relaxed text-foreground/85">{renderRich(plan.intro.join(" "), sources)}</p>
+            )}
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                onClick={() => save.mutate({ name: searched, params: { target: searched } })}
+                disabled={alreadySaved || save.isPending}
+                data-testid="button-save-view"
+              >
+                <Star className={`mr-1.5 h-4 w-4 ${alreadySaved ? "fill-current text-amber-500" : ""}`} />
+                {alreadySaved ? "Saved" : "Save this search"}
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button data-testid="button-add-to-strategy">
+                    <Plus className="mr-1.5 h-4 w-4" />
+                    Add to a strategy
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-64">
+                  <DropdownMenuLabel className="text-xs font-semibold text-muted-foreground">
+                    Adds it to Identify, with the steps as notes
+                  </DropdownMenuLabel>
+                  {(boards ?? []).map((b) => (
+                    <DropdownMenuItem key={b.id} onClick={() => addToStrategy.mutate(b)} disabled={addToStrategy.isPending}>
+                      {b.name}
+                    </DropdownMenuItem>
                   ))}
-                </div>
-              </CardContent>
-            </Card>
+                  {(boards ?? []).length > 0 && <DropdownMenuSeparator />}
+                  <DropdownMenuItem onClick={onOpenPipeline}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    {(boards ?? []).length > 0 ? "Start a new strategy" : "Start your first strategy"}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button
+                variant="ghost"
+                onClick={() => openAIChat(`Help me plan this: "${searched}". Who exactly should I contact first, and what should I send them?`)}
+              >
+                <Sparkles className="mr-1.5 h-4 w-4" />
+                Ask the Research assistant
+              </Button>
+            </div>
+          </div>
+
+          {plan.steps.length > 0 && (
+            <section>
+              <SectionHeader title="Steps" count={plan.steps.length} description="Each one has a next action: open it, map it, or ask how." />
+              <ol className="grid gap-3 md:grid-cols-2" data-testid="text-path-ai-recommendation">
+                {plan.steps.map((step, i) => {
+                  const { people, bills } = entitiesIn(`${step.title} ${step.body}`);
+                  return (
+                    <li key={i} className="flex flex-col rounded-xl border bg-card p-5 shadow-sm" data-testid={`path-step-${i}`}>
+                      <div className="flex items-start gap-3">
+                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#14253D] text-sm font-bold text-white dark:bg-[#078ACB]">
+                          {i + 1}
+                        </span>
+                        <div className="min-w-0">
+                          {step.title && <p className="text-[15px] font-semibold leading-snug text-foreground">{renderRich(step.title, sources)}</p>}
+                          <p className="mt-1 text-[15px] leading-relaxed text-foreground/85">{renderRich(step.body, sources)}</p>
+                        </div>
+                      </div>
+                      <div className="mt-auto flex flex-wrap gap-2 pl-11 pt-4">
+                        {people.map((p) => (
+                          <Button key={p.name} size="sm" variant="outline" className="h-8" onClick={() => findPath(p.label)}>
+                            <Target className="mr-1.5 h-3.5 w-3.5" />
+                            Path to {p.label}
+                          </Button>
+                        ))}
+                        {bills.map((b) => (
+                          <Button key={b.name} size="sm" variant="outline" className="h-8" onClick={() => onLookUpBill(b.query)}>
+                            <FileText className="mr-1.5 h-3.5 w-3.5" />
+                            Look up {b.name.length > 34 ? `${b.name.slice(0, 32)}…` : b.name}
+                          </Button>
+                        ))}
+                        <Button size="sm" variant="ghost" className="h-8 text-primary" onClick={() => askHow(step)}>
+                          <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+                          How do I do this?
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+          )}
+
+          {plan.steps.length === 0 && pathResult.aiRecommendation && plan.intro.length === 0 && (
+            <div className="whitespace-pre-wrap rounded-xl border bg-card p-5 text-[15px] leading-relaxed shadow-sm">
+              {renderRich(pathResult.aiRecommendation, sources)}
+            </div>
+          )}
+
+          {sources.length > 0 && (
+            <details className="group rounded-xl border bg-card px-5 py-3 shadow-sm">
+              <summary className="cursor-pointer text-sm font-semibold text-foreground">
+                Sources ({sources.length})
+              </summary>
+              <ol className="mt-2 space-y-1.5 pb-1 text-sm">
+                {sources.map((s, i) => (
+                  <li key={s.url} className="flex gap-2">
+                    <span className="w-5 shrink-0 text-right font-bold tabular-nums text-primary">{i + 1}</span>
+                    <a href={s.url} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate text-foreground hover:underline">
+                      {s.title || hostOf(s.url)}
+                      <span className="ml-1.5 text-xs text-muted-foreground">{hostOf(s.url)}</span>
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </details>
           )}
 
           {pathResult.networkPaths && pathResult.networkPaths.length > 0 && (
@@ -1493,22 +1975,13 @@ function NetworkPathFinder({ prefill }: { prefill?: string | null }) {
             </Card>
           )}
 
-          {(!pathResult.directStaffers?.length && !pathResult.committeeConnections?.length && !pathResult.aiRecommendation) && (
-            <Card>
-              <EmptyState
-                icon={Network}
-                title="No direct paths found"
-                description="Try a member's full name, their office, or a committee."
-              />
-            </Card>
-          )}
         </div>
       )}
     </div>
   );
 }
 
-function PowerGridDashboard() {
+function PowerGridDashboard({ onMapPath }: { onMapPath: (target: string) => void }) {
   const [chamberFilter, setChamberFilter] = useState("all");
   const [partyFilter, setPartyFilter] = useState("all");
   const [stateFilter, setStateFilter] = useState("");
@@ -1540,9 +2013,20 @@ function PowerGridDashboard() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold" data-testid="text-power-grid-title">Power Grid</h2>
-        <p className="text-sm text-muted-foreground">Overview of Members of Congress with their key staff and influence indicators</p>
+      <ToolIntro
+        title="Power Grid"
+        testId="text-power-grid-title"
+        what="Every member's office at a glance: how many staff they have and who their senior people are. Use it to size up an office before you reach out."
+      />
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border bg-muted/30 px-4 py-3 text-xs text-muted-foreground" data-testid="power-grid-legend">
+        <span className="font-semibold text-foreground">How to read a card</span>
+        <span>
+          <span className="font-semibold text-foreground">Staff</span> = staffers we have on file for the office
+        </span>
+        <span>
+          <span className="font-semibold text-foreground">Score</span> = how much sway a title usually carries: Chief of Staff 95, Legislative Director 90, Legislative Assistant 65
+        </span>
+        <span>From our saved staff directory (March 2026)</span>
       </div>
 
       <Card>
@@ -1647,6 +2131,18 @@ function PowerGridDashboard() {
                       })}
                     </div>
                   )}
+                  <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
+                    <Button size="sm" variant="outline" className="h-8" onClick={() => onMapPath(member.memberName)}>
+                      <Target className="mr-1.5 h-3.5 w-3.5" />
+                      Map a path
+                    </Button>
+                    <Button size="sm" variant="ghost" className="h-8" asChild>
+                      <Link href={`/staffers?q=${encodeURIComponent(member.memberName)}`}>
+                        <Users className="mr-1.5 h-3.5 w-3.5" />
+                        All staff
+                      </Link>
+                    </Button>
+                  </div>
                 </CardContent>
               </Card>
             );
@@ -1671,6 +2167,7 @@ export default function StrategyBoardPage() {
   // serve it. Reference tools are lookups, not steps in a sequence.
   const [activeView, setActiveView] = useState<ActiveView>("kanban");
   const [pathfinderPrefill, setPathfinderPrefill] = useState<string | null>(null);
+  const [billPrefill, setBillPrefill] = useState<string | null>(null);
   // Remember the selection across visits — boards persist server-side, but a
   // reset selection used to read as "my board got deleted".
   const [selectedBoardId, setSelectedBoardId] = useState<string | null>(() => {
@@ -1693,20 +2190,33 @@ export default function StrategyBoardPage() {
   const boardExists = !!selectedBoardId && !!boards?.some((b) => b.id === selectedBoardId);
   const { data: cards } = useBoardCards(boardExists ? selectedBoardId : null);
 
+  // Each tool hands off to the next: a bill's sponsor → Path Finder, a bill
+  // named in a Path Finder step → Bill Influence. A fresh object each time so
+  // the same target twice still re-runs.
   const goToPathFinder = (target: string) => {
-    setPathfinderPrefill(target);
+    setPathfinderPrefill(null);
+    requestAnimationFrame(() => setPathfinderPrefill(target));
     setActiveView("pathfinder");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const goToBill = (query: string) => {
+    setBillPrefill(null);
+    requestAnimationFrame(() => setBillPrefill(query));
+    setActiveView("bill-influence");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const strategyTools = [
-    { id: "kanban" as ActiveView, label: "Pipeline", desc: "Track engagement stages" },
-    { id: "pathfinder" as ActiveView, label: "Path Finder", desc: "Warm paths through your network" },
-    { id: "bill-influence" as ActiveView, label: "Bill Influence", desc: "Map bill stakeholders" },
+    { id: "kanban" as ActiveView, label: "Pipeline", desc: "Your strategies: the offices you're working on, from first research to a meeting." },
+    { id: "pathfinder" as ActiveView, label: "Path Finder", desc: "The route to a person or office: warm introductions, the right staff, and a step-by-step plan." },
+    { id: "bill-influence" as ActiveView, label: "Bill Influence", desc: "Who's behind a bill: the sponsor, their senior staff, and the people your firm has linked to it." },
   ];
+  // Look-ups: browse the directory without starting a plan.
   const referenceTools = [
-    { id: "access" as ActiveView, label: "Access Map", desc: "Find the best path to a member" },
-    { id: "power-grid" as ActiveView, label: "Power Grid", desc: "Member overview dashboard" },
+    { id: "access" as ActiveView, label: "Access Map", desc: "Browse an office's staff and how to reach them, without starting a plan." },
+    { id: "power-grid" as ActiveView, label: "Power Grid", desc: "Every member's office at a glance: staff size and senior people." },
   ];
+  const activeDesc = [...strategyTools, ...referenceTools].find((t) => t.id === activeView)?.desc;
 
   const renderToolButton = (v: { id: ActiveView; label: string; desc: string }) => (
     <button
@@ -1751,18 +2261,27 @@ export default function StrategyBoardPage() {
         <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-white/10 p-1" role="group" aria-label="Strategy tools">
           {strategyTools.map(renderToolButton)}
           <span className="mx-1 hidden h-5 w-px bg-white/20 sm:block" aria-hidden />
-          <span className="hidden px-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-white/50 sm:inline">Reference</span>
+          <span className="hidden px-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-white/50 sm:inline" title="Browse the directory without starting a plan">
+            Look up
+          </span>
           {referenceTools.map(renderToolButton)}
         </div>
+        {activeDesc && (
+          <p className="mt-2 text-sm text-white/75" data-testid="text-tool-desc">
+            {activeDesc}
+          </p>
+        )}
       </PageHeader>
 
       {activeView === "access" && <AccessMappingBoard />}
       {activeView === "kanban" && (
         <StrategyKanbanBoard onMapPath={goToPathFinder} selectedBoardId={selectedBoardId} setSelectedBoardId={setSelectedBoardId} />
       )}
-      {activeView === "bill-influence" && <BillInfluenceView />}
-      {activeView === "pathfinder" && <NetworkPathFinder prefill={pathfinderPrefill} />}
-      {activeView === "power-grid" && <PowerGridDashboard />}
+      {activeView === "bill-influence" && <BillInfluenceView prefill={billPrefill} onMapPath={goToPathFinder} />}
+      {activeView === "pathfinder" && (
+        <NetworkPathFinder prefill={pathfinderPrefill} onLookUpBill={goToBill} onOpenPipeline={() => setActiveView("kanban")} />
+      )}
+      {activeView === "power-grid" && <PowerGridDashboard onMapPath={goToPathFinder} />}
     </PageShell>
   );
 }

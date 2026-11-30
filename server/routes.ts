@@ -8341,20 +8341,18 @@ Keep the response practical, actionable, and under 500 words.`;
       const { ilike, or, and, eq } = await import("drizzle-orm");
       const { db } = await import("./db");
 
+      // Staff links are the firm's own Bill Mapping work: never read across
+      // firms (a user without a firm used to see every firm's links).
+      if (!clientId) return res.json({ staffers: [], aiStrategy: "" });
       const associations = await db.select().from(stafferBillAssociations)
         .where(
-          clientId
-            ? and(
-                eq(stafferBillAssociations.clientId, clientId),
-                or(
-                  ilike(stafferBillAssociations.billTitle, `%${billLabel || billId}%`),
-                  eq(stafferBillAssociations.billNumber, parseInt(billId) || 0)
-                )
-              )
-            : or(
-                ilike(stafferBillAssociations.billTitle, `%${billLabel || billId}%`),
-                eq(stafferBillAssociations.billNumber, parseInt(billId) || 0)
-              )
+          and(
+            eq(stafferBillAssociations.clientId, clientId),
+            or(
+              ilike(stafferBillAssociations.billTitle, `%${billLabel || billId}%`),
+              eq(stafferBillAssociations.billNumber, parseInt(billId) || 0)
+            )
+          )
         )
         .limit(50);
 
@@ -8432,6 +8430,7 @@ Keep the response practical, actionable, and under 500 words.`;
         }));
 
       let aiRecommendation = "";
+      let sources: { url: string; title: string | null }[] = [];
       if (process.env.PERPLEXITY_API_KEY) {
         try {
           const stafferContext = directStaffers.slice(0, 5).map(s => `${s.fullName} (${s.currentTitle})`).join(", ");
@@ -8443,12 +8442,22 @@ Keep the response practical, actionable, and under 500 words.`;
             },
             body: JSON.stringify({
               model: "sonar",
-              messages: [{ role: "user", content: `A government affairs professional needs access to "${target}" in Congress. ${directStaffers.length > 0 ? `Direct staffers found: ${stafferContext}.` : "No direct staffers found."} ${networkPaths.length > 0 ? `IMPORTANT — the client has warm routes through their own network: ${networkPaths.slice(0, 4).map((p: any) => p.kind === "insider" ? `${p.contact.name} currently works in the target office` : p.kind === "alumni" ? `${p.contact.name} is an alum of the target office (${p.contactRoleThen ?? "staffer"})` : `${p.contact.name} worked with ${p.targetStaffer?.fullName} at ${p.sharedOffice} (${p.overlapYears}y overlap)`).join("; ")}. Lead your strategy with these warm introductions.` : ""} Provide a brief, practical networking strategy with 3-4 specific steps. Include alternative approaches if direct access is difficult. Keep it under 250 words.` }],
-              max_tokens: 500,
+              messages: [{ role: "user", content: `A government affairs professional needs access to "${target}" in Congress. ${directStaffers.length > 0 ? `Direct staffers found: ${stafferContext}.` : "No direct staffers found."} ${networkPaths.length > 0 ? `IMPORTANT — the client has warm routes through their own network: ${networkPaths.slice(0, 4).map((p: any) => p.kind === "insider" ? `${p.contact.name} currently works in the target office` : p.kind === "alumni" ? `${p.contact.name} is an alum of the target office (${p.contactRoleThen ?? "staffer"})` : `${p.contact.name} worked with ${p.targetStaffer?.fullName} at ${p.sharedOffice} (${p.overlapYears}y overlap)`).join("; ")}. Lead your strategy with these warm introductions.` : ""} Provide a brief, practical networking strategy with 3-4 specific steps. Include alternative approaches if direct access is difficult. Keep it under 250 words.
+
+Format exactly: one short sentence of overview, then numbered steps, each on its own line as "1. **Short title.** One or two sentences." Name people with their title and full name (e.g. "Rep. Lloyd Smucker", "Sen. Bill Cassidy"). Name bills by short title and number (e.g. "Workforce Reentry Act (H.R. 1633)"). Name committees in full. Cite sources as [1], [2]. No headings, no tables.` }],
+              max_tokens: 600,
             }),
           });
           const aiData = await aiRes.json();
           aiRecommendation = aiData.choices?.[0]?.message?.content || "";
+          // Perplexity returns the pages behind [1], [2]… — keep them so the
+          // citations can be opened.
+          const results = Array.isArray(aiData.search_results) ? aiData.search_results : [];
+          const citations = Array.isArray(aiData.citations) ? aiData.citations : [];
+          sources = (results.length ? results : citations.map((url: string) => ({ url })))
+            .filter((r: any) => typeof r?.url === "string" && /^https?:\/\//.test(r.url))
+            .slice(0, 12)
+            .map((r: any) => ({ url: r.url as string, title: typeof r.title === "string" ? r.title.slice(0, 200) : null }));
         } catch (e) {
           console.error("AI path error:", e);
         }
@@ -8458,6 +8467,7 @@ Keep the response practical, actionable, and under 500 words.`;
         directStaffers,
         committeeConnections,
         aiRecommendation,
+        sources,
         networkPaths,
         scheduler: schedulers[0]
           ? { fullName: schedulers[0].fullName, title: schedulers[0].currentTitle, email: schedulers[0].email }

@@ -410,11 +410,21 @@ export default function StaffersPage() {
   // Global search links here as /staffers?staffer=<legistormId>: open that
   // staffer's profile, then drop the param.
   const urlSearch = useSearch();
+  // /staffers?q=<text> (e.g. Strategy Board → Power Grid → All staff) opens
+  // the directory already searched.
   useEffect(() => {
-    const id = Number(new URLSearchParams(urlSearch).get("staffer"));
+    const params = new URLSearchParams(urlSearch);
+    const id = Number(params.get("staffer"));
+    const q = params.get("q")?.trim();
     if (Number.isInteger(id) && id > 0) {
       setActiveTab("legistorm");
       setLsSelectedId(id);
+      window.history.replaceState(null, "", window.location.pathname);
+    } else if (q) {
+      setActiveTab("legistorm");
+      setLsQueryInput(q);
+      setLsQuery(q);
+      setLsPage(0);
       window.history.replaceState(null, "", window.location.pathname);
     }
   }, [urlSearch]);
