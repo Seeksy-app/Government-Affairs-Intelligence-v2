@@ -71,6 +71,12 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
 
 type ResearchTab = "entity" | "question" | "extract";
 
+const EXAMPLE_QUESTIONS = [
+  "What are the main arguments against this?",
+  "Who has spoken publicly about it?",
+  "What has Congress done on this lately?",
+];
+
 export default function MatterDetailPage() {
   const params = useParams();
   const matterId = params.id as string;
@@ -92,7 +98,11 @@ export default function MatterDetailPage() {
   const [streamingResponse, setStreamingResponse] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+  // "New conversation" opens a blank composer; the conversation itself is
+  // only saved once the first question is sent, so no empty ones pile up.
+  const [draft, setDraft] = useState(false);
   const chatScrollRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
 
   const matterQuery = useQuery<Matter>({ queryKey: ["/api/matters", matterId] });
   const { data: matter } = matterQuery;
@@ -118,8 +128,8 @@ export default function MatterDetailPage() {
 
   // Open the newest conversation by default so the chat isn't a blank panel.
   useEffect(() => {
-    if (!selectedConversation && conversations.length > 0) setSelectedConversation(conversations[0].id);
-  }, [conversations, selectedConversation]);
+    if (!selectedConversation && !draft && conversations.length > 0) setSelectedConversation(conversations[0].id);
+  }, [conversations, selectedConversation, draft]);
 
   const messagesQuery = useQuery<ResearchMessage[]>({
     queryKey: ["/api/conversations", selectedConversation, "messages"],
@@ -199,10 +209,13 @@ export default function MatterDetailPage() {
     },
   });
 
+  // Named after its first question, so the list reads like a set of topics.
   const createConversation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (firstQuestion: string) => {
+      const oneLine = firstQuestion.replace(/\s+/g, " ").trim();
+      const title = oneLine.length > 70 ? `${oneLine.slice(0, 67).trimEnd()}…` : oneLine;
       const res = await apiRequest("POST", `/api/matters/${matterId}/conversations`, {
-        title: `Conversation, ${format(new Date(), "MMM d, h:mm a")}`,
+        title: title || `Conversation, ${format(new Date(), "MMM d, h:mm a")}`,
       });
       return (await res.json()) as ResearchConversation;
     },
@@ -210,21 +223,42 @@ export default function MatterDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/matters", matterId, "conversations"] });
       queryClient.invalidateQueries({ queryKey: ["/api/matters"], exact: true });
       setSelectedConversation(conv.id);
-    },
-    onError: (err: Error) => {
-      toast({ title: "Couldn't start a conversation", description: friendlyError(err), variant: "destructive" });
+      setDraft(false);
     },
   });
 
+  const startNewConversation = () => {
+    setSelectedConversation(null);
+    setDraft(true);
+    setMessageInput("");
+    requestAnimationFrame(() => composerRef.current?.focus());
+  };
+
   const sendMessage = async () => {
     const asked = messageInput.trim();
-    const convId = selectedConversation;
-    if (!asked || !convId || isStreaming) return;
+    if (!asked || isStreaming) return;
 
     setMessageInput("");
     setIsStreaming(true);
     setStreamingResponse("");
     setPendingQuestion(asked);
+
+    let convId = selectedConversation;
+    if (!convId) {
+      try {
+        convId = (await createConversation.mutateAsync(asked)).id;
+      } catch (err) {
+        setPendingQuestion(null);
+        setIsStreaming(false);
+        setMessageInput(asked);
+        toast({
+          title: "Couldn't start a conversation",
+          description: friendlyError(err as Error),
+          variant: "destructive",
+        });
+        return;
+      }
+    }
     const refreshMessages = () =>
       queryClient.invalidateQueries({ queryKey: ["/api/conversations", convId, "messages"] });
 
@@ -347,6 +381,56 @@ export default function MatterDetailPage() {
   ).filter((x): x is HeaderStat => x !== null);
 
   const currentConv = conversations.find((c) => c.id === selectedConversation);
+  // The start screen (composer up top, where it can't be missed) shows for a
+  // new conversation and for one with nothing asked yet.
+  const showStart =
+    !!matter &&
+    !convsQuery.isLoading &&
+    !pendingQuestion &&
+    (!selectedConversation || (messagesQuery.isSuccess && messages.length === 0));
+  const sourcesLine =
+    documents.length > 0
+      ? `Answers draw on the ${plural(documents.length, "document")} saved here, plus Congress.gov when you name a bill.`
+      : "Nothing saved here yet, so answers come from a web search. Save links for answers grounded in your sources.";
+
+  const composer = (large: boolean) => (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        sendMessage();
+      }}
+      className="flex items-end gap-2"
+    >
+      <Textarea
+        ref={composerRef}
+        placeholder={large ? "What do you want to know? For example, who is pushing this and why?" : "Ask a follow-up…"}
+        value={messageInput}
+        onChange={(e) => setMessageInput(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            sendMessage();
+          }
+        }}
+        disabled={isStreaming}
+        rows={large ? 3 : 1}
+        className={`resize-none bg-card ${large ? "min-h-[84px] text-[15px]" : "max-h-40 min-h-[40px]"}`}
+        aria-label="Your question"
+        data-testid="input-chat-message"
+      />
+      <Button
+        type="submit"
+        size={large ? "default" : "icon"}
+        className={large ? "h-10 shrink-0" : "h-10 w-10 shrink-0"}
+        disabled={isStreaming || !messageInput.trim()}
+        aria-label="Send"
+        data-testid="button-send-message"
+      >
+        {isStreaming ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+        {large && <span className="ml-2">Ask</span>}
+      </Button>
+    </form>
+  );
   const canResearch =
     researchTab === "entity"
       ? !!entityName.trim()
@@ -488,15 +572,11 @@ export default function MatterDetailPage() {
                     size="sm"
                     variant="outline"
                     className="h-8"
-                    onClick={() => createConversation.mutate()}
-                    disabled={createConversation.isPending}
+                    onClick={startNewConversation}
+                    disabled={isStreaming}
                     data-testid="button-new-conversation"
                   >
-                    {createConversation.isPending ? (
-                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Plus className="mr-1.5 h-3.5 w-3.5" />
-                    )}
+                    <Plus className="mr-1.5 h-3.5 w-3.5" />
                     New
                   </Button>
                 )
@@ -507,7 +587,7 @@ export default function MatterDetailPage() {
             ) : convsQuery.isError ? (
               <InlineRetry label="We couldn't load the conversations." onRetry={() => convsQuery.refetch()} />
             ) : conversations.length === 0 ? (
-              <p className="py-2 text-sm text-muted-foreground">No conversations yet. Start one to ask about this project.</p>
+              <p className="py-2 text-sm text-muted-foreground">No conversations yet. Ask your first question on the right.</p>
             ) : (
               <ul className="-mx-1 max-h-72 space-y-1 overflow-y-auto px-1">
                 {conversations.map((conv) => {
@@ -516,7 +596,11 @@ export default function MatterDetailPage() {
                     <li key={conv.id}>
                       <button
                         type="button"
-                        onClick={() => setSelectedConversation(conv.id)}
+                        onClick={() => {
+                          setDraft(false);
+                          setSelectedConversation(conv.id);
+                        }}
+                        disabled={isStreaming && !on}
                         aria-current={on ? "true" : undefined}
                         className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors ${
                           on
@@ -542,64 +626,63 @@ export default function MatterDetailPage() {
         </div>
 
         <section
-          className="flex h-[min(78vh,760px)] min-h-[28rem] min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-sm"
+          className={`flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-sm ${
+            showStart ? "" : "h-[min(calc(100dvh-7rem),760px)] min-h-[26rem] lg:sticky lg:top-20"
+          }`}
           aria-label="Ask about this project"
         >
           {!matter || convsQuery.isLoading ? (
             <div className="flex-1 space-y-4 p-5">
               <Skeleton className="h-5 w-48" />
-              <Skeleton className="ml-auto h-12 w-2/3 rounded-lg" />
-              <Skeleton className="h-24 w-3/4 rounded-lg" />
+              <Skeleton className="h-24 w-full rounded-lg" />
             </div>
-          ) : !selectedConversation ? (
-            <div className="flex flex-1 flex-col items-center justify-center p-6 text-center" data-testid="chat-empty">
-              <span className="grid h-14 w-14 place-items-center rounded-2xl bg-[#14253D] text-white shadow-md dark:bg-[#078ACB]">
-                <MessageCircle className="h-6 w-6" />
-              </span>
-              <h2 className="mt-4 text-lg font-bold tracking-tight text-foreground">Ask questions across this project</h2>
-              <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-                {documents.length > 0
-                  ? `Answers draw on the ${plural(documents.length, "document")} saved here, plus Congress.gov when you name a bill.`
-                  : "Save a few links first for the best answers. With nothing saved, we search the web for you."}
-              </p>
-              <Button
-                className="mt-5"
-                onClick={() => createConversation.mutate()}
-                disabled={createConversation.isPending}
-                data-testid="button-start-conversation"
-              >
-                {createConversation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
-                Start a conversation
-              </Button>
+          ) : showStart ? (
+            <div className="p-5 sm:p-6" data-testid="chat-empty">
+              <div className="flex items-start gap-3">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#14253D] text-white shadow-md dark:bg-[#078ACB]">
+                  <MessageCircle className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-lg font-bold tracking-tight text-foreground">
+                    {currentConv && !draft ? currentConv.title : "Ask about this project"}
+                  </h2>
+                  <p className="mt-0.5 text-sm text-muted-foreground">{sourcesLine}</p>
+                </div>
+              </div>
+              <div className="mt-4">{composer(true)}</div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {EXAMPLE_QUESTIONS.map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => {
+                      setMessageInput(q);
+                      composerRef.current?.focus();
+                    }}
+                    className="rounded-full border bg-background px-3 py-1 text-xs font-medium text-muted-foreground transition hover:border-[#078ACB]/50 hover:text-foreground"
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
             <>
               <div className="flex items-center justify-between gap-3 border-b px-5 py-3">
                 <div className="min-w-0">
                   <h2 className="truncate text-sm font-bold text-foreground">{currentConv?.title ?? "Conversation"}</h2>
-                  <p className="text-xs text-muted-foreground">
-                    {documents.length > 0
-                      ? `Drawing on ${plural(documents.length, "document")} in this project`
-                      : "No documents saved yet, so answers come from a web search"}
-                  </p>
+                  <p className="text-xs text-muted-foreground">{sourcesLine}</p>
                 </div>
               </div>
 
               <div ref={chatScrollRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-                {messagesQuery.isLoading ? (
+                {messagesQuery.isLoading && !pendingQuestion ? (
                   <div className="space-y-4">
                     <Skeleton className="ml-auto h-10 w-1/2 rounded-lg" />
                     <Skeleton className="h-20 w-3/4 rounded-lg" />
                   </div>
-                ) : messagesQuery.isError ? (
+                ) : messagesQuery.isError && !pendingQuestion ? (
                   <InlineRetry label="We couldn't load this conversation." onRetry={() => messagesQuery.refetch()} />
-                ) : messages.length === 0 && !pendingQuestion ? (
-                  <div className="flex h-full flex-col items-center justify-center text-center">
-                    <p className="text-sm font-semibold text-foreground">Ask anything about this issue</p>
-                    <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-                      For example: "What are the main arguments against this?" or "Who has spoken publicly about it?"
-                    </p>
-                  </div>
                 ) : (
                   <div className="space-y-4">
                     {messages.map((msg) => (
@@ -610,47 +693,14 @@ export default function MatterDetailPage() {
                     {isStreaming && !streamingResponse && (
                       <div className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Loader2 className="h-4 w-4 animate-spin" />
-                        Reading your documents…
+                        {documents.length > 0 ? "Reading your documents…" : "Searching the web…"}
                       </div>
                     )}
                   </div>
                 )}
               </div>
 
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  sendMessage();
-                }}
-                className="flex items-end gap-2 border-t bg-muted/30 p-3"
-              >
-                <Textarea
-                  placeholder="Ask about this project…"
-                  value={messageInput}
-                  onChange={(e) => setMessageInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      sendMessage();
-                    }
-                  }}
-                  disabled={isStreaming}
-                  rows={1}
-                  className="max-h-40 min-h-[40px] resize-none bg-card"
-                  aria-label="Your question"
-                  data-testid="input-chat-message"
-                />
-                <Button
-                  type="submit"
-                  size="icon"
-                  className="h-10 w-10 shrink-0"
-                  disabled={isStreaming || !messageInput.trim()}
-                  aria-label="Send"
-                  data-testid="button-send-message"
-                >
-                  {isStreaming ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                </Button>
-              </form>
+              <div className="border-t bg-muted/30 p-3">{composer(false)}</div>
             </>
           )}
         </section>

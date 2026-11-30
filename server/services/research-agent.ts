@@ -429,18 +429,18 @@ async function fetchBillContext(parsedBills: ParsedBill[]): Promise<string> {
 
 async function fetchWebResearch(question: string): Promise<string> {
   if (!process.env.PERPLEXITY_API_KEY) return "";
-  
-  const politicalKeywords = ['bill', 'legislation', 'congress', 'senator', 'representative', 'policy', 'vote', 'committee', 'hearing'];
-  const hasPoliticalContext = politicalKeywords.some(kw => question.toLowerCase().includes(kw));
-  
-  if (!hasPoliticalContext) return "";
-  
+  // No keyword gate: a project with nothing saved has only the web to go on.
+  // (A gate here once skipped "who can I talk to about the Workforce Reentry
+  // Act", because none of its words were on the list, and the answer was
+  // "go search Congress.gov yourself".)
   try {
-    const researchPrompt = `Research the following political/legislative topic and provide key findings: ${question}`;
+    const researchPrompt = `A government affairs professional asks: "${question}"
+Find the specific facts that answer it, from current sources. If it names a bill, give its number, Congress, sponsor and cosponsors, the committees it was referred to, its latest action, and any companion bill. If it asks who to talk to, name the specific members, committees and organizations involved. Be concrete and current.`;
     const result = await runAgentQuery(researchPrompt);
-    if (result.success && result.data) {
-      const sources = result.sources?.join(', ') || 'Web research';
-      return `\n\n=== WEB RESEARCH (from Perplexity AI) ===\nSources: ${sources}\n\n${JSON.stringify(result.data, null, 2).slice(0, 3000)}`;
+    const text = typeof result.data?.rawContent === "string" ? result.data.rawContent : "";
+    if (result.success && text) {
+      const sources = result.sources?.length ? result.sources.map((u, i) => `[${i + 1}] ${u}`).join("\n") : "Web research";
+      return `\n\n=== WEB RESEARCH ===\n${text.slice(0, 6000)}\n\nSources:\n${sources}`;
     }
   } catch (error) {
     console.error("Web research error:", error);
@@ -535,7 +535,7 @@ export async function* chatWithContext(
       enrichedContext += getCongressionalScheduleContext();
     }
     
-    if (documents.length === 0 && billRefs.length === 0 && question.length > 20) {
+    if (documents.length === 0 && question.trim().length > 10) {
       yield "[Searching the web for relevant information...]\n\n";
       enrichedContext += await fetchWebResearch(question);
     }
@@ -557,7 +557,9 @@ INSTRUCTIONS:
 - Synthesize information from ALL available sources (documents, Congress.gov data, web research, congressional schedule)
 - When discussing bills, include their status, sponsors, and key provisions
 - Cite your sources (e.g., "According to Congress.gov..." or "From the uploaded document...")
-- If asked about something not in your context, explain what information would be helpful
+- Answer the question directly with the specifics you have: names, bill numbers, committees, dates. Never tell the user to go look something up themselves (for example "search Congress.gov"); doing that is your job. If a detail truly isn't in your sources, say so in one short sentence and keep going with what you do know.
+- Cite web research with its source URL in markdown link form, e.g. [Congress.gov](https://www.congress.gov/...).
+- End with "Next steps" as 2-3 short, concrete actions in this app where they fit: track the bill on the Bills page, map the route to an office on Strategy Board → Path Finder, look up an office's staff in the Staff Directory, or save a source to this project with Add a link.
 - Be thorough, accurate, and actionable in your responses
 
 MEETING & SCHEDULING GUIDANCE:
