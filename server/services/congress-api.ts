@@ -253,14 +253,91 @@ export class CongressAPI {
       }
     }
     
-    // Fall back to text search: fetch bills and filter by title
-    const allBills = await this.searchBills({ congress, limit: 250 });
-    
+    // Keyword search. Congress.gov's API has no keyword search, so we ask
+    // GovInfo (same api.data.gov key) which bills match, then load each from
+    // Congress.gov for sponsor and latest action. The 250 most recently
+    // updated bills are also checked by title, since GovInfo can lag a few
+    // days behind a newly introduced bill.
     const searchLower = keyword.toLowerCase();
-    return allBills.bills.filter(bill => 
-      bill.title?.toLowerCase().includes(searchLower) ||
-      `${bill.type}.${bill.number}`.toLowerCase().includes(searchLower.replace(/\s+/g, '').replace(/\./g, ''))
-    ).slice(0, limit);
+    const [recent, found] = await Promise.all([
+      this.searchBills({ congress, limit: 250 })
+        .then((all) =>
+          all.bills.filter(
+            (bill) =>
+              bill.title?.toLowerCase().includes(searchLower) ||
+              `${bill.type}.${bill.number}`.toLowerCase().includes(searchLower.replace(/\s+/g, "").replace(/\./g, "")),
+          ),
+        )
+        .catch(() => [] as CongressBill[]),
+      this.govInfoBillRefs(keyword, congress, Math.min(limit, 12)).catch((e) => {
+        console.warn(`[Congress API] GovInfo search failed: ${e?.message || e}`);
+        return [] as { type: string; number: number }[];
+      }),
+    ]);
+
+    const key = (t: string, n: number) => `${t.toLowerCase()}-${n}`;
+    const seen = new Set(recent.map((b) => key(b.type, Number(b.number))));
+    const missing = found.filter((r) => !seen.has(key(r.type, r.number)));
+    const loaded = await Promise.all(
+      missing.map((r) =>
+        this.getBillDetails(congress, r.type, r.number)
+          .then((d) => (d?.bill ? (d.bill as CongressBill) : null))
+          .catch(() => null),
+      ),
+    );
+    // GovInfo's relevance order first (title matches lead), then any recent
+    // title matches it didn't have yet.
+    const byKey = new Map<string, CongressBill>();
+    for (const b of loaded) if (b) byKey.set(key(b.type, Number(b.number)), b);
+    for (const b of recent) byKey.set(key(b.type, Number(b.number)), b);
+    const ordered: CongressBill[] = [];
+    for (const r of found) {
+      const b = byKey.get(key(r.type, r.number));
+      if (b) ordered.push(b);
+    }
+    for (const b of recent) if (!ordered.includes(b)) ordered.push(b);
+    return ordered.slice(0, limit);
+  }
+
+  /** Bills matching a keyword, best first: title matches, then full text. */
+  private async govInfoBillRefs(keyword: string, congress: number, max: number): Promise<{ type: string; number: number }[]> {
+    // Keep only plain words so the text can't change the query's meaning.
+    const words = keyword
+      .replace(new RegExp("[^\\p{L}\\p{N}\\s'-]", "gu"), " ")
+      .split(/\s+/)
+      .filter((w) => w && !/^(and|or|not)$/i.test(w))
+      .slice(0, 10);
+    if (words.length === 0) return [];
+    const terms = words.join(" ");
+    const refs: { type: string; number: number }[] = [];
+    const seen = new Set<string>();
+    for (const query of [`title:(${terms})`, `(${terms})`]) {
+      if (refs.length >= max) break;
+      const res = await fetch(`https://api.govinfo.gov/search?api_key=${encodeURIComponent(this.apiKey)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          query: `collection:BILLS AND congress:${congress} AND ${query}`,
+          pageSize: 25,
+          offsetMark: "*",
+          sorts: [{ field: "score", sortOrder: "DESC" }],
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) throw new Error(`GovInfo ${res.status}`);
+      const data = (await res.json()) as { results?: { packageId?: string }[] };
+      for (const r of data.results ?? []) {
+        // e.g. BILLS-119hr1633ih → hr, 1633 (each printed version is a package)
+        const m = r.packageId?.match(/^BILLS-(\d+)(hr|s|hjres|sjres|hconres|sconres|hres|sres)(\d+)[a-z]+$/);
+        if (!m || Number(m[1]) !== congress) continue;
+        const k = `${m[2]}-${m[3]}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        refs.push({ type: m[2], number: Number(m[3]) });
+        if (refs.length >= max) break;
+      }
+    }
+    return refs;
   }
 
   // Get all current members of Congress with pagination
