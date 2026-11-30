@@ -63,7 +63,7 @@ const PROTECTIONS: { icon: Icon; title: string; body: string }[] = [
   {
     icon: KeyRound,
     title: "Passwords are never stored",
-    body: "We keep only a scrambled fingerprint of your password (bcrypt), never the password itself. Passwords need at least 8 characters.",
+    body: "We keep only a scrambled fingerprint of your password (bcrypt), never the password itself. Passwords need at least 8 characters, and after 8 wrong tries sign-in pauses for 15 minutes.",
   },
   {
     icon: Clock,
@@ -83,7 +83,7 @@ const PROTECTIONS: { icon: Icon; title: string; body: string }[] = [
   {
     icon: MailCheck,
     title: "Invite and reset links that expire",
-    body: "Invite links work once and expire in 7 days. Password reset links work once and expire in an hour, and the reset form gives the same reply whether or not an email has an account.",
+    body: "Invite links work once and expire in 7 days. Password reset links work once, expire in an hour and are saved only as a fingerprint. Setting a new password signs you out everywhere else.",
   },
   {
     icon: ToggleRight,

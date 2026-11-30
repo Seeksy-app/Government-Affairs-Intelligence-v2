@@ -36,6 +36,7 @@ import { CongressAPI, formatBillId, parseBillId, lookupMemberPortrait } from "./
 import { kalshiApi } from "./services/kalshi-api";
 import { syncAccountPosts, syncAllClientAccounts } from "./services/social-tracker";
 import { z } from "zod";
+import { clientIp, loginBlocked, recordLoginFailure, recordLoginSuccess, resetBlocked } from "./services/sign-in-guard";
 import { sendEmail, sendDailyBrief, sendResearchUpdate, sendPasswordResetEmail, renderBrandedEmail, escapeHtml, appBaseUrl } from "./services/email-service";
 import { isStateBill, US_STATES, LEGISCAN_ATTRIBUTION, trackedBillLabel, jurisdictionName, trackedBillUrl, normalizeTag } from "@shared/bill-label";
 
@@ -530,7 +531,7 @@ export async function registerRoutes(
     try {
       const { token, password } = req.body;
       
-      if (!token || !password) {
+      if (!token || !password || typeof token !== "string" || typeof password !== "string") {
         return res.status(400).json({ message: "Token and password are required" });
       }
 
@@ -596,10 +597,22 @@ export async function registerRoutes(
       if (!email || !password) {
         return res.status(400).json({ message: "Email and password are required" });
       }
+      if (typeof email !== "string" || typeof password !== "string") {
+        return res.status(400).json({ message: "Email and password are required" });
+      }
+
+      // Too many wrong passwords lately (for this email or from this network)?
+      const ip = clientIp(req);
+      const blocked = loginBlocked(email, ip);
+      if (blocked) {
+        res.setHeader("Retry-After", String(blocked.retryAfterSec));
+        return res.status(429).json({ message: blocked.message });
+      }
 
       // Find user by email
       const user = await authStorage.getUserByEmail(email);
       if (!user) {
+        recordLoginFailure(email, ip);
         return res.status(401).json({ message: "Invalid email or password" });
       }
 
@@ -611,8 +624,10 @@ export async function registerRoutes(
       // Verify password
       const isMatch = await bcrypt.compare(password, user.passwordHash);
       if (!isMatch) {
+        recordLoginFailure(email, ip);
         return res.status(401).json({ message: "Invalid email or password" });
       }
+      recordLoginSuccess(email);
 
       // Set up the session
       const sessionUser = {
@@ -815,8 +830,14 @@ export async function registerRoutes(
     try {
       const { email } = req.body;
       
-      if (!email) {
+      if (!email || typeof email !== "string") {
         return res.status(400).json({ message: "Email is required" });
+      }
+
+      const blocked = resetBlocked(email, clientIp(req));
+      if (blocked) {
+        res.setHeader("Retry-After", String(blocked.retryAfterSec));
+        return res.status(429).json({ message: blocked.message });
       }
 
       // Always return success to prevent email enumeration
@@ -833,11 +854,8 @@ export async function registerRoutes(
 
       await authStorage.createPasswordResetToken(user.id, token, expiresAt);
 
-      // Build reset URL - prefer APP_URL for production, fall back to dev domain
-      const baseUrl = process.env.APP_URL 
-        || (process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : null)
-        || (process.env.REPL_SLUG ? `https://${process.env.REPL_SLUG}.${process.env.REPL_OWNER}.repl.co` : null)
-        || "http://localhost:5000";
+      // The link always points at our own app host, never a raw Host header.
+      const baseUrl = appBaseUrl(req.headers.host);
       const resetUrl = `${baseUrl}/reset-password?token=${token}`;
 
       // Send email
@@ -859,7 +877,7 @@ export async function registerRoutes(
     try {
       const { token, password } = req.body;
       
-      if (!token || !password) {
+      if (!token || !password || typeof token !== "string" || typeof password !== "string") {
         return res.status(400).json({ message: "Token and password are required" });
       }
 
@@ -878,8 +896,21 @@ export async function registerRoutes(
       // Update user password
       await authStorage.setUserPassword(resetToken.userId, passwordHash);
       
-      // Mark token as used
+      // Mark token as used, and retire any other reset links for this account
       await authStorage.markTokenAsUsed(resetToken.id);
+      await authStorage.retireResetTokensForUser(resetToken.userId);
+
+      // A new password signs this account out everywhere it was signed in.
+      try {
+        const { db } = await import("./db");
+        const { sql } = await import("drizzle-orm");
+        await db.execute(sql`
+          delete from app_sessions
+          where sess->'passport'->'user'->'claims'->>'sub' = ${resetToken.userId}
+        `);
+      } catch (e) {
+        console.error("[auth] couldn't end old sessions after a reset:", (e as Error).message);
+      }
 
       res.json({ message: "Password reset successfully. You can now log in with your new password." });
     } catch (error) {

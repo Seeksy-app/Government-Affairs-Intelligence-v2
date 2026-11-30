@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { friendlyError } from "@/lib/api-errors";
 import { useToast } from "@/hooks/use-toast";
 import { Lock, Eye, EyeOff, CheckCircle, AlertCircle } from "lucide-react";
 
@@ -55,7 +56,7 @@ export default function ResetPasswordPage() {
     onError: (error: Error) => {
       toast({
         title: "Reset Failed",
-        description: error.message || "Failed to reset password. The link may have expired.",
+        description: friendlyError(error) || "Failed to reset password. The link may have expired.",
         variant: "destructive",
       });
     },

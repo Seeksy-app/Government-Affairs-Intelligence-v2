@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { friendlyError } from "@/lib/api-errors";
 import { useToast } from "@/hooks/use-toast";
 import { Mail, ArrowLeft, CheckCircle } from "lucide-react";
 
@@ -40,7 +41,7 @@ export default function ForgotPasswordPage() {
     onError: (error: Error) => {
       toast({
         title: "Error",
-        description: error.message || "Failed to send reset email",
+        description: friendlyError(error) || "Failed to send reset email",
         variant: "destructive",
       });
     },
