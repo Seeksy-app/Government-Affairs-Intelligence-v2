@@ -21,9 +21,10 @@ export const HELP: Array<{ name: string; description: string; docs: Doc[] }> = [
 ## The top bar
 - **News**, **Press** and **Should I be worried?** show a small number when something new arrived today: important stories for your firm, releases from your agencies, and answers written today.
 - **Markets** shows prediction-market odds on elections and policy outcomes.
+- **Cards** holds the one-screen topic cards you've made for clients.
 - **Research assistant** opens a chat panel for quick questions, including searching the congressional staff directory.
 - **Search** (or press ⌘K) finds bills, staff and contacts.
-- **Settings** and your account are in the top-right corner.
+- Your picture or initials in the top-right corner opens **Settings**, **Sources**, **Security** and **Log out**.
 
 ## The left rail
 **Today** is home. **People** holds contacts, your clients, the staff directory, members of Congress and client portals. **Strategy** and **Research** are for planning outreach and collecting material. **Bills** and **Hearings** follow legislation. **Help** is this page.
@@ -147,10 +148,15 @@ Each firm can ask up to 40 questions a day.`,
       {
         slug: "sharing-an-answer",
         title: "Sharing an answer with a client",
-        summary: "Internal versus shareable, and the share link.",
-        content: `Every answer starts **Internal**: frank and written for your team. Switch it to **Shareable** for a polished version suitable for a client, then use **Share link** to copy a link you can send.
+        summary: "Internal versus shareable, the share link, and switching a link off.",
+        content: `Every answer starts **Internal**: frank and written for your team. For a polished version suitable for a client, open **Edit**, choose **Shareable**, save, and **Regenerate**. Then open **Share link → Copy link** for a link you can send.
 
-Read it before you send it. You know the client; the answer is a strong first draft backed by its sources.`,
+Read it before you send it. You know the client; the answer is a strong first draft backed by its sources.
+
+## Switching a link off
+Sent it to the wrong person, or the situation changed? Open **Share link → Switch off link**. The link stops working at once, and anyone who opens it sees that it was switched off. **Turn on a new link** gives you a fresh one; the old link never works again.
+
+Want something shorter for a client's phone? Use **Make a card** on the answer.`,
       },
       {
         slug: "research-assistant",
@@ -159,6 +165,23 @@ Read it before you send it. You know the client; the answer is a strong first dr
         content: `Open **Research assistant** from the top bar, or **Ask a question** on Today. It answers quick questions and can search the congressional staff directory: ask "who handles veterans issues for Senator X?" and you'll get staff cards with email and a LinkedIn search.
 
 For a cited answer you can share with a client, use **Should I be worried?** instead.`,
+      },
+      {
+        slug: "topic-cards",
+        title: "Topic cards for your clients",
+        summary: "Turn an answer into one phone-sized card, share it, and see replies.",
+        content: `A topic card is an answer boiled down to one screen your client can read on a phone before a meeting.
+
+## Making one
+On any answer, choose **Make a card**. You get the concern level, what to know, three talking points, the pros and cons, and the sources, following the client's never-say list. Edit anything; the preview beside the editor shows exactly what your client will see.
+
+## Sharing
+**Share** gives you a private link. Your client can open it on any phone, swipe through it in **Meeting mode**, add it to their home screen, and read it again even offline.
+
+## Replies
+Your client can tap **Got it** or **I have a question**. Replies are emailed to you and show on Today under **Client replies**.
+
+**Stop sharing** turns the link off at once. Sharing again makes a new link.`,
       },
     ],
   },
@@ -221,8 +244,25 @@ Forgot your password? Use **Forgot password** on the sign-in page and we'll emai
         summary: "Who sees your answers, clients and questions.",
         content: `- Your profile, clients, never-say lists and questions belong to your firm's account. They aren't shown to other firms or to your clients.
 - Client portals start **switched off** and only show what you choose to share.
+- Shared answer and card links can be switched off at any time, and they stop working at once.
 - Answers and briefs are drafted with SI (super intelligence) from cited public sources. Always review before sharing.
-- The staff directory, bills, press releases and news come from public and licensed sources shared by everyone on the platform.`,
+- The staff directory, bills, press releases and news come from public and licensed sources shared by everyone on the platform.
+
+For the full picture (who's on your team, what can be reached from outside your firm, and which services handle your information) open **Security** from the menu under your picture.`,
+      },
+      {
+        slug: "security",
+        title: "Security: who can get in and what's shared",
+        summary: "Your team, everything reachable from outside your firm, and where your data goes.",
+        content: `Open **Security** from the menu under your picture in the top-right corner.
+
+- **Your firm:** how many people and admins are on your team, invites still open, everything that can be opened from outside your firm (live portals, shared cards and answer links), and when your own sign-in ends.
+- **How it's protected:** encryption, how passwords are kept, the pause after too many wrong passwords, and what's on our list next.
+- **Where your data goes:** each service that handles your firm's information, and exactly what it sees.
+
+Forgot your password? Use **Forgot password** on the sign-in page. Setting a new password signs you out on your other devices.
+
+The same information for people outside the app is at **app.governmentaffairs.io/security-privacy**.`,
       },
     ],
   },
