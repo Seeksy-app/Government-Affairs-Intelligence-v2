@@ -6,7 +6,7 @@ import { BarChart3, Briefcase, ChevronRight, FileText, ScrollText, Users } from 
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
-import { resolveAccentColor, formatVolume } from "@/lib/kalshi-visuals";
+import { formatVolume } from "@/lib/kalshi-visuals";
 import type { Brief, ConcernLevel } from "@shared/schema";
 
 // Right-hand column of the Today page: quick counts, recent answers, and a
@@ -213,7 +213,6 @@ export function MarketsPanel() {
         ) : (
           <div className="divide-y">
             {markets.slice(0, 5).map((m) => {
-              const accent = resolveAccentColor(m.yes_price, m.color_code);
               return (
                 <Link
                   key={m.ticker}
@@ -226,12 +225,12 @@ export function MarketsPanel() {
                       {m.title}
                     </p>
                     <span className="shrink-0 text-base font-bold tabular-nums" data-testid={`market-price-${m.ticker}`}>
-                      {m.yes_price}%
+                      {m.yes_price <= 0 ? "<1" : m.yes_price >= 100 ? ">99" : m.yes_price}%
                     </span>
                   </div>
                   <div className="mt-1.5 flex items-center gap-2">
                     <div className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
-                      <div className="h-full rounded-full" style={{ width: `${m.yes_price}%`, backgroundColor: accent }} />
+                      <div className="h-full rounded-full bg-[#078ACB]" style={{ width: `${m.yes_price}%` }} />
                     </div>
                     <span className="text-[11px] text-muted-foreground">{formatVolume(m.volume)}</span>
                   </div>

@@ -31,6 +31,11 @@ export interface NormalizedMarket {
   close_time: string;
   category?: string;
   image_url?: string | null;
+  /** The event's question, shared by its outcomes. */
+  event_title?: string;
+  /** This row's answer within a multi-outcome event, e.g. a candidate. */
+  outcome?: string;
+  volume_24h?: number;
   source: "polymarket";
   url: string;
 }
@@ -130,6 +135,9 @@ function normalize(event: GammaEvent, category: string): NormalizedMarket[] {
       close_time: m.endDate ?? event.endDate ?? "",
       category,
       image_url: m.image || event.image || null,
+      event_title: event.title,
+      outcome: grouped ? m.groupItemTitle : undefined,
+      volume_24h: Math.round(num(m.volume24hr)),
       source: "polymarket",
       url: `https://polymarket.com/event/${event.slug}`,
     });

@@ -56,10 +56,12 @@ interface KalshiMarketRaw {
   category?: string;
 }
 
-// "0.1000" dollars → 10 (cents, i.e. percent); returns 0 when absent/invalid.
-function dollarsToCents(s: string | undefined): number {
-  const n = s ? Math.round(parseFloat(s) * 100) : NaN;
-  return Number.isFinite(n) ? n : 0;
+// "0.0020" dollars → 0.2 cents, unrounded; null when absent/invalid. Long
+// shots trade in fractions of a cent, so a rounded 0 must not read as "no
+// price" (that turned every long shot into a made-up 50%).
+function dollarsToExactCents(s: string | undefined): number | null {
+  const n = s ? parseFloat(s) * 100 : NaN;
+  return Number.isFinite(n) ? n : null;
 }
 
 // "528.84" fixed-point count → 529; returns 0 when absent/invalid.
@@ -83,6 +85,10 @@ export interface KalshiMarket {
   close_time: string;
   result?: string;
   category?: string;
+  /** The event's question, e.g. "Who will be the next Speaker of the House?" */
+  event_title?: string;
+  /** This market's answer within its event, e.g. "Hakeem Jeffries". */
+  outcome?: string;
 }
 
 // Transform raw API response to our format
@@ -90,27 +96,34 @@ function transformMarket(raw: KalshiMarketRaw): KalshiMarket {
   // Resolve fields across both API generations (string *_dollars/*_fp first,
   // legacy numeric second). The old code read only the legacy names, which
   // Kalshi no longer sends — so every market rendered as a fake "50% / Vol 0".
-  const lastPrice = dollarsToCents(raw.last_price_dollars) || raw.last_price || 0;
-  const yesBid = dollarsToCents(raw.yes_bid_dollars) || raw.yes_bid || 0;
-  const yesAsk = dollarsToCents(raw.yes_ask_dollars) || raw.yes_ask || 0;
-  const noBid = dollarsToCents(raw.no_bid_dollars) || raw.no_bid || 0;
+  // Prices in cents, unrounded; null when the field is absent. Legacy numeric
+  // fields count only when positive (old payloads sent 0 for "none").
+  const legacy = (n: number | undefined) => (typeof n === "number" && n > 0 ? n : null);
+  const lastPrice = dollarsToExactCents(raw.last_price_dollars) ?? legacy(raw.last_price);
+  const yesBid = dollarsToExactCents(raw.yes_bid_dollars) ?? legacy(raw.yes_bid);
+  const yesAsk = dollarsToExactCents(raw.yes_ask_dollars) ?? legacy(raw.yes_ask);
   const volume = fpToInt(raw.volume_fp) || raw.volume || 0;
   const volume24h = fpToInt(raw.volume_24h_fp) || raw.volume_24h || 0;
   const openInterest = fpToInt(raw.open_interest_fp) || raw.open_interest || 0;
 
-  // Price preference: last traded price, else bid/ask midpoint, else bid, else 50.
-  let yesPrice: number;
-  if (lastPrice > 0) {
-    yesPrice = lastPrice;
-  } else if (yesBid > 0 && yesAsk > 0 && yesAsk <= 100) {
-    yesPrice = Math.round((yesBid + yesAsk) / 2);
-  } else if (yesBid > 0) {
-    yesPrice = yesBid;
+  // Price preference: last traded price, else bid/ask midpoint, else the ask
+  // (a 1¢ ask with no bid is a long shot, not a coin flip), else 50.
+  let exact: number;
+  if (lastPrice !== null && lastPrice > 0) {
+    exact = lastPrice;
+  } else if (yesBid !== null && yesAsk !== null && yesAsk > 0 && yesAsk <= 100) {
+    exact = (yesBid + yesAsk) / 2;
+  } else if (yesAsk !== null && yesAsk > 0 && yesAsk <= 100) {
+    exact = yesAsk / 2;
+  } else if (yesBid !== null && yesBid > 0) {
+    exact = yesBid;
   } else {
-    yesPrice = 50;
+    exact = 50;
   }
-  const noPrice = noBid > 0 ? noBid : 100 - yesPrice;
-  
+  const yesPrice = Math.min(100, Math.max(0, Math.round(exact)));
+  // Plain odds: No is the other side of Yes, so the two always add to 100.
+  const noPrice = 100 - yesPrice;
+
   return {
     ticker: raw.ticker,
     event_ticker: raw.event_ticker,
@@ -125,6 +138,7 @@ function transformMarket(raw: KalshiMarketRaw): KalshiMarket {
     close_time: raw.close_time,
     result: raw.result,
     category: raw.category,
+    outcome: raw.yes_sub_title || undefined,
   };
 }
 
@@ -371,6 +385,7 @@ class KalshiAPI {
           seenTickers.add(rawMarket.ticker);
           const market = transformMarket(rawMarket);
           market.category = event.category ?? market.category;
+          market.event_title = event.title || undefined;
           allMarkets.push(market);
         }
       }
