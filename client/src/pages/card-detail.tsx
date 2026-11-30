@@ -2,12 +2,24 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
-import { ArrowLeft, Check, Copy, Loader2, Mail, MessageSquare, Presentation, Share2, Trash2, Undo2 } from "lucide-react";
+import { ArrowLeft, Check, Copy, Loader2, Mail, MessageSquare, Presentation, RefreshCw, Share2, Trash2, Undo2 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { friendlyError } from "@/lib/api-errors";
 import { useToast } from "@/hooks/use-toast";
 import { PageShell } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { CardView, LEVELS, MeetingMode } from "@/components/cards/card-view";
@@ -21,7 +33,7 @@ export default function CardDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [, navigate] = useLocation();
   const { toast } = useToast();
-  const { data: card, isLoading } = useQuery<CardFull>({ queryKey: [`/api/cards/${id}`] });
+  const { data: card, isLoading, isError, error, refetch } = useQuery<CardFull>({ queryKey: [`/api/cards/${id}`] });
 
   const [title, setTitle] = useState("");
   const [c, setC] = useState<TopicCardContent | null>(null);
@@ -82,11 +94,55 @@ export default function CardDetailPage() {
     onError: fail,
   });
 
+  // A 404 means the card was deleted (or belongs to another firm); show that
+  // even if an older copy is still cached from before the delete.
+  const gone = isError && /^404\b/.test((error as Error | null)?.message ?? "");
+  if (gone || (isError && !card)) {
+    return (
+      <PageShell>
+        <Link href="/cards" className="mb-5 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="h-4 w-4" /> All cards
+        </Link>
+        <div className="flex flex-col items-center rounded-xl border bg-card px-6 py-12 text-center shadow-sm" role="alert" data-testid="card-load-error">
+          <p className="text-base font-semibold text-foreground">{gone ? "This card isn't here anymore" : "We couldn't load this card"}</p>
+          <p className="mt-1 max-w-md text-sm text-muted-foreground">
+            {gone ? "It may have been deleted. Any link you shared for it has stopped working." : "This is usually a brief hiccup on our side. Try again in a moment."}
+          </p>
+          <div className="mt-4 flex gap-2">
+            {!gone && (
+              <Button variant="outline" onClick={() => refetch()}>
+                <RefreshCw className="mr-2 h-4 w-4" /> Try again
+              </Button>
+            )}
+            <Button asChild variant={gone ? "default" : "ghost"}>
+              <Link href="/cards">See all cards</Link>
+            </Button>
+          </div>
+        </div>
+      </PageShell>
+    );
+  }
+
   if (isLoading || !card || !c) {
     return (
       <PageShell>
-        <div className="flex justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        <div className="mb-5 flex items-center justify-between" aria-busy="true" aria-label="Loading card">
+          <Skeleton className="h-5 w-24" />
+          <div className="flex gap-2">
+            <Skeleton className="h-9 w-32" />
+            <Skeleton className="h-9 w-24" />
+          </div>
+        </div>
+        <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_420px]">
+          <div className="space-y-5">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="space-y-2">
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className={i === 2 ? "h-20 w-full" : "h-10 w-full"} />
+              </div>
+            ))}
+          </div>
+          <Skeleton className="h-[520px] w-full rounded-[2rem]" />
         </div>
       </PageShell>
     );
@@ -129,21 +185,38 @@ export default function CardDetailPage() {
               <Share2 className="h-4 w-4" /> Share
             </Button>
           )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="text-muted-foreground hover:text-[#A53B39]"
-            onClick={() => window.confirm("Delete this card? A shared link stops working.") && remove.mutate()}
-            aria-label="Delete card"
-          >
-            <Trash2 className="h-4 w-4" />
-          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-[#A53B39]" aria-label="Delete card" data-testid="button-delete-card">
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete this card?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {live
+                    ? "The link you shared stops working right away, and its replies are deleted too. This can't be undone."
+                    : "The card and its replies are deleted. This can't be undone."}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Keep it</AlertDialogCancel>
+                <AlertDialogAction className="bg-[#A53B39] text-white hover:bg-[#A53B39]/90" onClick={() => remove.mutate()}>
+                  Delete card
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
       </div>
 
       {live && (
-        <div className="mb-6 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-900 dark:bg-emerald-900/20" data-testid="card-share-bar">
-          <span className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">Shared</span>
+        <div className="mb-6 flex flex-wrap items-center gap-2 rounded-xl border border-[#078ACB]/30 bg-[#078ACB]/[0.07] p-3" data-testid="card-share-bar">
+          <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#078ACB]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#078ACB]" aria-hidden />
+            Live link
+          </span>
           <Input readOnly value={url} className="min-w-[220px] flex-1 bg-background text-sm" onFocus={(e) => e.currentTarget.select()} />
           <Button
             variant="outline"
@@ -225,9 +298,14 @@ export default function CardDetailPage() {
             ) : (
               <span />
             )}
-            <Button onClick={() => save.mutate()} disabled={!dirty || save.isPending} data-testid="button-save-card">
-              {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Save card
-            </Button>
+            <div className="flex items-center gap-3">
+              <span className="text-sm text-muted-foreground" role="status" aria-live="polite" data-testid="text-unsaved">
+                {dirty ? "Unsaved changes" : ""}
+              </span>
+              <Button onClick={() => save.mutate()} disabled={!dirty || save.isPending} data-testid="button-save-card">
+                {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Save card
+              </Button>
+            </div>
           </div>
 
           {/* Replies */}
