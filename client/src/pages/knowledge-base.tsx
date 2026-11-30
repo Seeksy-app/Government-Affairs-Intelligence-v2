@@ -24,6 +24,33 @@ const SUPPORT_EMAIL = "support@governmentaffairs.io";
 const BAND_TAB =
   "rounded-md px-3 py-1 text-white/75 hover:text-white data-[state=active]:bg-white data-[state=active]:text-[#14253D] data-[state=active]:shadow-sm";
 
+// The starter articles were all inserted in one transaction, so they share a
+// created_at and can't be ordered by it. This is their reading order (the
+// order of server/services/help-docs.ts); articles added later at /admin/kb
+// aren't listed and fall after these, oldest first.
+const READING_ORDER = [
+  "welcome",
+  "setting-up-your-practice",
+  "adding-your-clients",
+  "reading-your-morning-brief",
+  "weather-watch",
+  "shortcuts",
+  "asking-should-i-be-worried",
+  "sharing-an-answer",
+  "research-assistant",
+  "topic-cards",
+  "finding-congressional-staff",
+  "tracking-bills",
+  "press-releases-and-news",
+  "settings-and-profile",
+  "privacy-and-your-data",
+  "security",
+];
+const readingRank = (slug: string) => {
+  const i = READING_ORDER.indexOf(slug);
+  return i === -1 ? READING_ORDER.length : i;
+};
+
 // The three articles a new firm should read first, in order.
 const START_HERE = ["welcome", "setting-up-your-practice", "asking-should-i-be-worried"];
 
@@ -62,14 +89,17 @@ export default function KnowledgeBase() {
   const isLoading = categoriesQuery.isLoading || articlesQuery.isLoading;
   const isError = categoriesQuery.isError || articlesQuery.isError;
 
-  // Reading order: category order, then oldest first within a category.
+  // Reading order: category order, then the starter reading order, then
+  // oldest first, then title (so ties never shuffle between loads).
   const catOrder = useMemo(() => new Map(categories.map((c, i) => [c.id, c.sortOrder ?? i])), [categories]);
   const ordered = useMemo(
     () =>
       [...articles].sort(
         (a, b) =>
           (catOrder.get(a.categoryId ?? "") ?? 99) - (catOrder.get(b.categoryId ?? "") ?? 99) ||
-          new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime(),
+          readingRank(a.slug) - readingRank(b.slug) ||
+          new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime() ||
+          a.title.localeCompare(b.title),
       ),
     [articles, catOrder],
   );
