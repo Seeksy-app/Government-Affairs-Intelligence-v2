@@ -303,7 +303,7 @@ export class CongressAPI {
   private async govInfoBillRefs(keyword: string, congress: number, max: number): Promise<{ type: string; number: number }[]> {
     // Keep only plain words so the text can't change the query's meaning.
     const words = keyword
-      .replace(/[^\p{L}\p{N}\s'-]/gu, " ")
+      .replace(new RegExp("[^\\p{L}\\p{N}\\s'-]", "gu"), " ")
       .split(/\s+/)
       .filter((w) => w && !/^(and|or|not)$/i.test(w))
       .slice(0, 10);
