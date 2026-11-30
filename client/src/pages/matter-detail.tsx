@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { Link, useParams } from "wouter";
 import { format, formatDistanceToNow } from "date-fns";
 import {
@@ -90,7 +92,7 @@ export default function MatterDetailPage() {
   const [streamingResponse, setStreamingResponse] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
 
   const matterQuery = useQuery<Matter>({ queryKey: ["/api/matters", matterId] });
   const { data: matter } = matterQuery;
@@ -290,8 +292,11 @@ export default function MatterDetailPage() {
   };
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages.length, streamingResponse, pendingQuestion]);
+    // Scroll only the chat panel. scrollIntoView would also scroll the page
+    // and push the project header out of view.
+    const el = chatScrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages.length, streamingResponse, pendingQuestion, selectedConversation, messagesQuery.isLoading]);
 
   if (notFound) {
     return (
@@ -580,7 +585,7 @@ export default function MatterDetailPage() {
                 </div>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4" aria-live="polite">
+              <div ref={chatScrollRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
                 {messagesQuery.isLoading ? (
                   <div className="space-y-4">
                     <Skeleton className="ml-auto h-10 w-1/2 rounded-lg" />
@@ -608,7 +613,6 @@ export default function MatterDetailPage() {
                         Reading your documents…
                       </div>
                     )}
-                    <div ref={messagesEndRef} />
                   </div>
                 )}
               </div>
@@ -845,16 +849,34 @@ export default function MatterDetailPage() {
   );
 }
 
+// The server streams "[Searching the web…]" status lines into the answer;
+// they help while it's working but read as clutter once it's done.
+const STATUS_LINE = /^\[(?:Searching|Checking)[^\]\n]*\]\s*$/gm;
+
 function Bubble({ role, content, testId }: { role: string; content: string; testId?: string }) {
   const mine = role === "user";
+  if (mine) {
+    return (
+      <div className="flex justify-end" data-testid={testId}>
+        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-[#14253D] px-4 py-2.5 text-sm text-white shadow-sm dark:bg-[#078ACB]">
+          <p className="whitespace-pre-wrap break-words leading-relaxed">{content}</p>
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className={`flex ${mine ? "justify-end" : "justify-start"}`} data-testid={testId}>
-      <div
-        className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm shadow-sm ${
-          mine ? "rounded-br-md bg-[#14253D] text-white dark:bg-[#078ACB]" : "rounded-bl-md border bg-background text-foreground"
-        }`}
-      >
-        <p className="whitespace-pre-wrap break-words leading-relaxed">{content}</p>
+    <div className="flex justify-start" data-testid={testId}>
+      <div className="min-w-0 max-w-[92%] rounded-2xl rounded-bl-md border bg-background px-4 py-3 text-foreground shadow-sm">
+        <div className="prose prose-sm max-w-none break-words dark:prose-invert prose-headings:mb-2 prose-headings:mt-4 prose-headings:text-[15px] prose-headings:font-bold prose-p:my-2 prose-a:text-[#078ACB] prose-li:my-0.5 prose-table:my-3 prose-th:px-2 prose-td:px-2 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_table]:block [&_table]:overflow-x-auto">
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            components={{
+              a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
+            }}
+          >
+            {content.replace(STATUS_LINE, "").trim()}
+          </ReactMarkdown>
+        </div>
       </div>
     </div>
   );
