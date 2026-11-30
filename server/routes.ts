@@ -3621,6 +3621,12 @@ Format your response as a structured summary with clear sections.`;
       writing: availableProviders().length > 0,
       email: on(process.env.RESEND_API_KEY),
       miro: on(process.env.MIRO_CLIENT_ID) && on(process.env.MIRO_CLIENT_SECRET),
+      // Per-service flags for the Sources page.
+      anthropic: availableProviders().includes("anthropic"),
+      parallel: on(process.env.PARALLEL_API_KEY),
+      perplexity: on(process.env.PERPLEXITY_API_KEY),
+      firecrawl: on(process.env.FIRECRAWL_API_KEY),
+      peopleData: on(process.env.PDL_API_KEY),
     });
   });
 
