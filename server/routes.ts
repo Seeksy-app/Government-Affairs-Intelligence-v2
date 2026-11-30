@@ -1952,8 +1952,23 @@ export async function registerRoutes(
       if (!clientId) {
         return res.status(403).json({ message: "Not assigned to a client" });
       }
-      const mattersList = await storage.getMatters(clientId);
-      res.json(mattersList);
+      const [mattersList, activity] = await Promise.all([
+        storage.getMatters(clientId),
+        storage.getMatterActivity(clientId),
+      ]);
+      res.json(
+        mattersList.map((m) => {
+          const a = activity.get(m.id);
+          const updated = m.updatedAt ? new Date(m.updatedAt) : null;
+          const last = a?.lastActivityAt && (!updated || a.lastActivityAt > updated) ? a.lastActivityAt : updated;
+          return {
+            ...m,
+            docCount: a?.docCount ?? 0,
+            conversationCount: a?.conversationCount ?? 0,
+            lastActivityAt: last,
+          };
+        }),
+      );
     } catch (error) {
       console.error("Error getting matters:", error);
       res.status(500).json({ message: "Failed to get matters" });
@@ -2068,9 +2083,15 @@ export async function registerRoutes(
         return res.status(404).json({ message: "Matter not found" });
       }
 
-      const { url } = req.body;
+      const url = typeof req.body?.url === "string" ? req.body.url.trim() : "";
       if (!url) {
-        return res.status(400).json({ message: "URL is required" });
+        return res.status(400).json({ message: "Paste a link to a web page or YouTube video." });
+      }
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("bad protocol");
+      } catch {
+        return res.status(400).json({ message: "That doesn't look like a web address. It should start with https://" });
       }
 
       const { extractContentFromUrl, generateSummary } = await import("./services/research-agent");
@@ -2090,7 +2111,9 @@ export async function registerRoutes(
       res.status(201).json(doc);
     } catch (error) {
       console.error("Error adding document from URL:", error);
-      res.status(500).json({ message: `Failed to extract content: ${error}` });
+      res.status(502).json({
+        message: "We couldn't read that page. Some sites block automated reading; try another link to the same story.",
+      });
     }
   });
 
@@ -2243,7 +2266,7 @@ export async function registerRoutes(
       console.error("Error in chat:", error?.message || error);
       console.error("Error stack:", error?.stack);
       if (res.headersSent) {
-        res.write(`data: ${JSON.stringify({ error: error?.message || "Chat failed" })}\n\n`);
+        res.write(`data: ${JSON.stringify({ error: "The answer stopped partway. Try asking again." })}\n\n`);
         res.end();
       } else {
         res.status(500).json({ message: error?.message || "Failed to process chat" });
