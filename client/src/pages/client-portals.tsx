@@ -71,7 +71,7 @@ export default function ClientPortals() {
     mutationFn: (data: any) => apiRequest("POST", "/api/portals", data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/portals"] });
-      toast({ title: "Portal created" });
+      toast({ title: "Portal created", description: "It's switched off. Add what your client should see, then turn on Portal access." });
       setIsCreateDialogOpen(false);
       portalForm.reset();
     },
@@ -303,7 +303,7 @@ export default function ClientPortals() {
                 <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
                   <div>
                     <p className="text-sm font-medium">Portal access</p>
-                    <p className="text-sm text-muted-foreground">Turn off to stop your client from opening this portal.</p>
+                    <p className="text-sm text-muted-foreground">{selectedPortal.isActive ? "On: anyone with the portal link can open it. Turn off to close it." : "Off: no one can open it yet. Turn on when it's ready for your client."}</p>
                   </div>
                   <Switch
                     checked={selectedPortal.isActive || false}

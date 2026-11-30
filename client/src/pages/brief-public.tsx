@@ -361,13 +361,18 @@ export default function BriefPublic() {
   }
 
   if (error || !brief) {
+    const switchedOff = error instanceof Error && error.message.startsWith("410");
     return (
       <div className="min-h-screen flex items-center justify-center px-4">
         <div className="text-center max-w-sm">
           <FileText className="h-12 w-12 text-muted-foreground mx-auto mb-3" />
-          <h1 className="text-lg font-semibold mb-1">Brief not found</h1>
+          <h1 className="text-lg font-semibold mb-1">
+            {switchedOff ? "This link has been switched off" : "Brief not found"}
+          </h1>
           <p className="text-sm text-muted-foreground">
-            This brief may not exist or may not be ready yet.
+            {switchedOff
+              ? "The person who shared it turned it off. Ask them for a new link if you still need it."
+              : "This brief may not exist or may not be ready yet."}
           </p>
         </div>
       </div>

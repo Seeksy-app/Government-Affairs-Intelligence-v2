@@ -1,34 +1,23 @@
-import { useState, type ComponentType, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import {
   Building2,
-  Clock,
-  Database,
   FileText,
   Globe,
   KeyRound,
   Layers,
-  LayoutDashboard,
-  Lock,
   LogOut,
-  Mail,
-  MailCheck,
   RefreshCw,
-  Search,
-  Server,
-  ShieldCheck,
-  Smartphone,
-  Sparkles,
-  ToggleRight,
-  UserCog,
   Users,
 } from "lucide-react";
 import { PageHeader, PageShell, SectionHeader, type HeaderStat } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ON_OUR_LIST, PROTECTIONS, type Icon } from "@/lib/security-facts";
+import { IconTile, ProviderList, PublicSourcesNote, Tile } from "@/components/security-parts";
 
 // Security (Nov 2026 redesign). Every statement here must stay true — if a
 // protection changes, change the copy. Counts come from
@@ -47,125 +36,6 @@ const BAND_TAB =
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
-type Icon = ComponentType<{ className?: string }>;
-
-const PROTECTIONS: { icon: Icon; title: string; body: string }[] = [
-  {
-    icon: Lock,
-    title: "Encrypted connection",
-    body: "Every page and request travels over HTTPS, so no one between you and us can read it.",
-  },
-  {
-    icon: Database,
-    title: "Encrypted storage",
-    body: "Your data sits in a managed database in the U.S. (Supabase, in Oregon) that is encrypted on disk.",
-  },
-  {
-    icon: KeyRound,
-    title: "Passwords are never stored",
-    body: "We keep only a scrambled fingerprint of your password (bcrypt), never the password itself. Passwords need at least 8 characters, and after 8 wrong tries sign-in pauses for 15 minutes.",
-  },
-  {
-    icon: Clock,
-    title: "Sign-ins that end",
-    body: "Your sign-in lives in a secure cookie that page scripts can't read, and it lasts a week. Signing out ends it on our side too.",
-  },
-  {
-    icon: Building2,
-    title: "Your firm's work stays with your firm",
-    body: "Your clients, projects, cards and answers are saved under your firm, and the app checks your firm before it shows them.",
-  },
-  {
-    icon: UserCog,
-    title: "Admins decide who's in",
-    body: "Your firm's admins invite people, change roles and remove someone. Our own support team can do the same when helping your firm. The Team page won't let you remove your last admin.",
-  },
-  {
-    icon: MailCheck,
-    title: "Invite and reset links that expire",
-    body: "Invite links work once and expire in 7 days. Password reset links work once, expire in an hour and are saved only as a fingerprint. Setting a new password signs you out everywhere else.",
-  },
-  {
-    icon: ToggleRight,
-    title: "You control what's public",
-    body: "Portals set up during onboarding start switched off, and any portal can be switched off in Client Portals. Cards stay private until you share them, and Stop sharing turns the link off at once.",
-  },
-  {
-    icon: Server,
-    title: "Keys kept out of the app",
-    body: "Our keys for data providers are held by our hosting service, never in the app's code, and never shown on screen.",
-  },
-];
-
-const ON_OUR_LIST: { icon: Icon; title: string; body: string }[] = [
-  {
-    icon: Smartphone,
-    title: "Two-step sign-in",
-    body: "A code from your phone on top of your password.",
-  },
-  {
-    icon: FileText,
-    title: "Switch off an answer's link",
-    body: "Turn off the private link on a Should I be worried? answer or a brief, the way you can with cards today.",
-  },
-];
-
-const PROVIDERS: { icon: Icon; name: string; role: string; sees: string }[] = [
-  {
-    icon: Database,
-    name: "Supabase",
-    role: "Our database, in Oregon, U.S.",
-    sees: "Everything you save in the app, encrypted on disk.",
-  },
-  {
-    icon: Server,
-    name: "Render",
-    role: "Runs the app, in Oregon, U.S.",
-    sees: "Requests as they pass through, and short activity logs (which page was asked for, and how long it took). Not what's in your answers or notes.",
-  },
-  {
-    icon: Sparkles,
-    name: "Anthropic (Claude)",
-    role: "Writes answers, briefs, cards, the Morning Brief ranking and Research assistant replies.",
-    sees: "Your question, its sources, and the client notes and practice details you've set up. Anthropic doesn't train its models on this by default.",
-  },
-  {
-    icon: Sparkles,
-    name: "OpenAI or Google Gemini",
-    role: "Backups for the Research assistant, used only if Anthropic is unavailable.",
-    sees: "The same as Anthropic for that conversation.",
-  },
-  {
-    icon: Search,
-    name: "Parallel",
-    role: "Searches the web, reads the pages behind an answer, and runs Dig deeper.",
-    sees: "Search terms and the links you add. For Dig deeper, also the question, the first answer and any client notes on it.",
-  },
-  {
-    icon: Globe,
-    name: "Perplexity",
-    role: "Web research in Research, and the strategy note in Path Finder.",
-    sees: "The research question. For Path Finder, the target office and the names of your contacts on a warm route, with how they're connected.",
-  },
-  {
-    icon: Users,
-    name: "People Data Labs",
-    role: "Career history when you look up a contact.",
-    sees: "The person's name and organization.",
-  },
-  {
-    icon: Mail,
-    name: "Resend",
-    role: "Sends invites, password resets, bill alerts and card replies.",
-    sees: "The recipient's email address and the message.",
-  },
-  {
-    icon: LayoutDashboard,
-    name: "Miro",
-    role: "Builds the board when you export a contact to Miro.",
-    sees: "The contact's name, current position and organization, career history and connections.",
-  },
-];
 
 export default function Security() {
   const [view, setView] = useState<View>("firm");
@@ -280,74 +150,12 @@ export default function Security() {
               title="Services that handle your firm's information"
               description="Each one gets only what it needs for its job."
             />
-            <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-              <ul className="divide-y">
-                {PROVIDERS.map((p) => (
-                  <li
-                    key={p.name}
-                    className="grid gap-x-6 gap-y-1 p-4 sm:p-5 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_minmax(0,1fr)]"
-                    data-testid={`provider-${p.name.split(" ")[0].toLowerCase()}`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <IconTile icon={p.icon} />
-                      <span className="font-semibold">{p.name}</span>
-                    </div>
-                    <p className="text-sm text-muted-foreground md:self-center">{p.role}</p>
-                    <p className="text-sm md:self-center">
-                      <span className="font-medium text-foreground">Sees: </span>
-                      <span className="text-muted-foreground">{p.sees}</span>
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <ProviderList />
           </section>
-          <div className="flex items-start gap-3 rounded-xl border border-dashed p-4 text-sm text-muted-foreground sm:p-5">
-            <Globe className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>
-              Public sources such as Congress.gov, LegiScan, the National Weather Service, FEMA, Kalshi and Polymarket
-              get general lookups like a bill number or a market. They never receive anything about your firm or your
-              clients.
-            </p>
-          </div>
+          <PublicSourcesNote />
         </TabsContent>
       </Tabs>
     </PageShell>
-  );
-}
-
-function IconTile({ icon: I, tone = "primary" }: { icon: Icon; tone?: "primary" | "muted" }) {
-  return (
-    <span
-      className={
-        tone === "primary"
-          ? "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
-          : "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
-      }
-    >
-      <I className="h-[18px] w-[18px]" />
-    </span>
-  );
-}
-
-function Tile({ icon, title, muted, children }: { icon: Icon; title: string; muted?: boolean; children: ReactNode }) {
-  return (
-    <div
-      className={
-        muted
-          ? "flex items-start gap-3 rounded-xl border border-dashed p-4"
-          : "flex items-start gap-3 rounded-xl border bg-card p-4 shadow-sm"
-      }
-    >
-      <IconTile icon={icon} tone={muted ? "muted" : "primary"} />
-      <div className="min-w-0">
-        <p className="flex items-center gap-1.5 font-semibold leading-tight">
-          {!muted && <ShieldCheck className="h-3.5 w-3.5 text-primary" aria-hidden />}
-          {title}
-        </p>
-        <p className="mt-1 text-sm text-muted-foreground">{children}</p>
-      </div>
-    </div>
   );
 }
 
@@ -445,9 +253,9 @@ function SharingPanel({ sharing }: { sharing: Overview["sharing"] }) {
     {
       icon: FileText,
       label: "Answers and briefs",
-      value: sharing.answerLinks === 0 ? "None yet" : `${plural(sharing.answerLinks, "private link")}`,
+      value: sharing.answerLinks === 0 ? "None on" : `${plural(sharing.answerLinks, "private link")} on`,
       on: false,
-      note: "Each one has a private link with a long random address, so it opens only for people who have the link. These links can't be switched off yet.",
+      note: "Each one has a private link with a long random address, so it opens only for people who have it. Switch one off from Share link on the answer.",
       href: "/briefs",
       link: "Review answers",
     },
