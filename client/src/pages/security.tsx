@@ -29,7 +29,6 @@ import { PageHeader, PageShell, SectionHeader, type HeaderStat } from "@/compone
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { friendlyError } from "@/lib/api-errors";
 
 // Security (Nov 2026 redesign). Every statement here must stay true — if a
 // protection changes, change the copy. Counts come from
@@ -171,7 +170,12 @@ const PROVIDERS: { icon: Icon; name: string; role: string; sees: string }[] = [
 export default function Security() {
   const [view, setView] = useState<View>("firm");
   // Always refetch on arrival: portals, cards and invites change elsewhere.
-  const query = useQuery<Overview>({ queryKey: ["/api/security/overview"], staleTime: 0, refetchOnMount: "always" });
+  const query = useQuery<Overview>({
+    queryKey: ["/api/security/overview"],
+    staleTime: 0,
+    refetchOnMount: "always",
+    retry: 1,
+  });
   const data = query.data;
 
   const reachable = data ? data.sharing.portalsLive + data.sharing.cardsShared + data.sharing.answerLinks : 0;
@@ -228,7 +232,7 @@ export default function Security() {
             <div className="rounded-xl border bg-card p-8 text-center shadow-sm" data-testid="security-error">
               <p className="font-semibold">Couldn't load your firm's security summary</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                {query.error ? friendlyError(query.error as Error) : "Something went wrong."}
+                The rest of the page still works. Try again in a moment.
               </p>
               <Button variant="outline" className="mt-4" onClick={() => query.refetch()} data-testid="button-retry-security">
                 <RefreshCw className="mr-2 h-4 w-4" />

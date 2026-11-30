@@ -10168,49 +10168,29 @@ Format your response with clear headers and bullet points. Be specific and data-
       const clientId = await firmScope(req, res);
       if (!clientId) return;
       const { db } = await import("./db");
-      const { clients, clientUsers, firmInvites, clientPortals, topicCards, briefs } = await import("@shared/schema");
-      const { and, eq, gt, isNull, count } = await import("drizzle-orm");
+      const { sql } = await import("drizzle-orm");
       const userId = getUserId(req)!;
-      const [team, invites, portals, cards, answers, membership, superAdmin, firm] = await Promise.all([
-        db
-          .select({ role: clientUsers.role, n: count() })
-          .from(clientUsers)
-          .where(eq(clientUsers.clientId, clientId))
-          .groupBy(clientUsers.role),
-        db
-          .select({ n: count() })
-          .from(firmInvites)
-          .where(
-            and(
-              eq(firmInvites.clientId, clientId),
-              isNull(firmInvites.acceptedAt),
-              isNull(firmInvites.revokedAt),
-              gt(firmInvites.expiresAt, new Date()),
-            ),
-          ),
-        db
-          .select({ isActive: clientPortals.isActive, n: count() })
-          .from(clientPortals)
-          .where(eq(clientPortals.clientId, clientId))
-          .groupBy(clientPortals.isActive),
-        db
-          .select({ n: count() })
-          .from(topicCards)
-          .where(and(eq(topicCards.clientId, clientId), eq(topicCards.status, "shared"), isNull(topicCards.revokedAt))),
-        db
-          .select({ n: count() })
-          .from(briefs)
-          .where(and(eq(briefs.clientId, clientId), eq(briefs.status, "ready"))),
-        storage.getClientUserByUserId(userId),
-        storage.getSuperAdminByUserId(userId),
-        db.select({ isActive: clients.isActive }).from(clients).where(eq(clients.id, clientId)).limit(1),
-      ]);
-      const members = team.reduce((s, r) => s + Number(r.n), 0);
-      const admins = team.filter((r) => r.role === "admin").reduce((s, r) => s + Number(r.n), 0);
-      // The public portal route also needs the firm itself to be active.
-      const firmActive = !!firm[0]?.isActive;
-      const portalsLive = firmActive ? portals.filter((r) => r.isActive).reduce((s, r) => s + Number(r.n), 0) : 0;
-      const portalsTotal = portals.reduce((s, r) => s + Number(r.n), 0);
+      // One statement on one connection: page loads fire many requests at
+      // once, and parallel queries here could exhaust the session pooler.
+      // A portal is live only if the firm is active too (as the public route checks).
+      const { rows } = await db.execute(sql`
+        select
+          (select count(*) from client_users where client_id = ${clientId}) as members,
+          (select count(*) from client_users where client_id = ${clientId} and role = 'admin') as admins,
+          (select count(*) from firm_invites where client_id = ${clientId}
+             and accepted_at is null and revoked_at is null and expires_at > now()) as invites,
+          (select count(*) from client_portals where client_id = ${clientId}) as portals_total,
+          (select count(*) from client_portals p join clients c on c.id = p.client_id
+             where p.client_id = ${clientId} and p.is_active and c.is_active) as portals_live,
+          (select count(*) from topic_cards where client_id = ${clientId}
+             and status = 'shared' and revoked_at is null) as cards_shared,
+          (select count(*) from briefs where client_id = ${clientId} and status = 'ready') as answer_links
+      `);
+      const c = (rows[0] ?? {}) as Record<string, unknown>;
+      const n = (k: string) => Number(c[k] ?? 0);
+      const membership = await storage.getClientUserByUserId(userId);
+      const canManage =
+        (membership?.clientId === clientId && membership.role === "admin") || !!(await storage.getSuperAdminByUserId(userId));
       // When this sign-in ends: the session cookie, capped for password
       // sign-ins by the fixed deadline isAuthenticated enforces.
       const cookieExpires = (req.session as any)?.cookie?.expires;
@@ -10221,17 +10201,12 @@ Format your response with clear headers and bullet points. Be specific and data-
         endsAt = endsAt === null ? deadline : Math.min(endsAt, deadline);
       }
       res.json({
-        team: {
-          members,
-          admins,
-          pendingInvites: Number(invites[0]?.n ?? 0),
-          canManage: (membership?.clientId === clientId && membership.role === "admin") || !!superAdmin,
-        },
+        team: { members: n("members"), admins: n("admins"), pendingInvites: n("invites"), canManage },
         sharing: {
-          portalsLive,
-          portalsTotal,
-          cardsShared: Number(cards[0]?.n ?? 0),
-          answerLinks: Number(answers[0]?.n ?? 0),
+          portalsLive: n("portals_live"),
+          portalsTotal: n("portals_total"),
+          cardsShared: n("cards_shared"),
+          answerLinks: n("answer_links"),
         },
         session: { expiresAt: endsAt !== null && Number.isFinite(endsAt) ? new Date(endsAt).toISOString() : null },
       });
