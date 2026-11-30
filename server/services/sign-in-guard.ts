@@ -2,10 +2,11 @@
 // network address in memory (the app runs as one Render instance; a restart
 // clears the counts, which is fine — it only resets the waiting time).
 //
-// Limits: 8 wrong passwords for one email in 15 minutes, or 30 from one
-// network address in 15 minutes (an office behind one address can still
-// sign in). Password-reset emails: 5 per address in an hour, 20 per network
-// address in an hour.
+// Limits: 8 wrong passwords for one email within 15 minutes pauses sign-in
+// for that email for 15 minutes from the 8th; 30 from one network address
+// does the same for that address (an office behind one address can still
+// sign in). Password-reset emails: 5 per address and 20 per network address,
+// each followed by an hour's pause.
 
 type Bucket = { count: number; resetAt: number };
 
@@ -22,8 +23,14 @@ class Counter {
 
   hit(key: string, now = Date.now()) {
     const b = this.buckets.get(key);
-    if (!b || b.resetAt <= now) this.buckets.set(key, { count: 1, resetAt: now + this.windowMs });
-    else b.count += 1;
+    if (!b || b.resetAt <= now) {
+      this.buckets.set(key, { count: 1, resetAt: now + this.windowMs });
+      return;
+    }
+    b.count += 1;
+    // Reaching the limit starts a full pause from this moment, not whatever
+    // is left of the window that began with the first failure.
+    if (b.count === this.limit) b.resetAt = now + this.windowMs;
   }
 
   clear(key: string) {

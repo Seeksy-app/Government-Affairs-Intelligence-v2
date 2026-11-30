@@ -15,7 +15,7 @@ export interface IAuthStorage {
   createPasswordResetToken(userId: string, token: string, expiresAt: Date): Promise<PasswordResetToken>;
   getValidPasswordResetToken(token: string): Promise<PasswordResetToken | undefined>;
   retireResetTokensForUser(userId: string): Promise<void>;
-  markTokenAsUsed(tokenId: string): Promise<void>;
+  markTokenAsUsed(tokenId: string): Promise<boolean>;
 }
 
 class AuthStorage implements IAuthStorage {
@@ -98,11 +98,14 @@ class AuthStorage implements IAuthStorage {
       .where(and(eq(passwordResetTokens.userId, userId), isNull(passwordResetTokens.usedAt)));
   }
 
-  async markTokenAsUsed(tokenId: string): Promise<void> {
-    await db
+  /** Claims a reset link once. False if it was already used (e.g. a double click). */
+  async markTokenAsUsed(tokenId: string): Promise<boolean> {
+    const rows = await db
       .update(passwordResetTokens)
       .set({ usedAt: new Date() })
-      .where(eq(passwordResetTokens.id, tokenId));
+      .where(and(eq(passwordResetTokens.id, tokenId), isNull(passwordResetTokens.usedAt)))
+      .returning({ id: passwordResetTokens.id });
+    return rows.length > 0;
   }
 }
 

@@ -890,29 +890,40 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Invalid or expired reset link. Please request a new one." });
       }
 
-      // Hash the new password
+      // Claim the link first, so two clicks can't both use it.
+      const claimed = await authStorage.markTokenAsUsed(resetToken.id);
+      if (!claimed) {
+        return res.status(400).json({ message: "This reset link has already been used. Please request a new one." });
+      }
+
       const passwordHash = await bcrypt.hash(password, 10);
-      
-      // Update user password
       await authStorage.setUserPassword(resetToken.userId, passwordHash);
-      
-      // Mark token as used, and retire any other reset links for this account
-      await authStorage.markTokenAsUsed(resetToken.id);
+      // Any other reset links for this account stop working too.
       await authStorage.retireResetTokensForUser(resetToken.userId);
 
       // A new password signs this account out everywhere it was signed in.
-      try {
-        const { db } = await import("./db");
-        const { sql } = await import("drizzle-orm");
-        await db.execute(sql`
-          delete from app_sessions
-          where sess->'passport'->'user'->'claims'->>'sub' = ${resetToken.userId}
-        `);
-      } catch (e) {
-        console.error("[auth] couldn't end old sessions after a reset:", (e as Error).message);
+      // One retry; if it still fails, say so rather than promise it.
+      const { db } = await import("./db");
+      const { sql } = await import("drizzle-orm");
+      let signedOutElsewhere = false;
+      for (let attempt = 0; attempt < 2 && !signedOutElsewhere; attempt++) {
+        try {
+          await db.execute(sql`
+            delete from app_sessions
+            where sess->'passport'->'user'->'claims'->>'sub' = ${resetToken.userId}
+          `);
+          signedOutElsewhere = true;
+        } catch (e) {
+          console.error(`[auth] couldn't end old sessions after a reset (try ${attempt + 1}):`, (e as Error).message);
+        }
       }
 
-      res.json({ message: "Password reset successfully. You can now log in with your new password." });
+      res.json({
+        message: signedOutElsewhere
+          ? "Password reset successfully. You can now log in with your new password."
+          : "Your password was changed, but we couldn't sign you out on your other devices. Sign out on them yourself, or contact support@governmentaffairs.io.",
+        signedOutElsewhere,
+      });
     } catch (error) {
       console.error("Password reset error:", error);
       res.status(500).json({ message: "Failed to reset password" });
