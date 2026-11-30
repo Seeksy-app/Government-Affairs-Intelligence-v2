@@ -78,17 +78,17 @@ const PROTECTIONS: { icon: Icon; title: string; body: string }[] = [
   {
     icon: UserCog,
     title: "Admins decide who's in",
-    body: "Only your firm's admins can invite people, change roles or remove someone, and there is always at least one admin.",
+    body: "Your firm's admins invite people, change roles and remove someone. Our own support team can do the same when helping your firm. The Team page won't let you remove your last admin.",
   },
   {
     icon: MailCheck,
     title: "Invite and reset links that expire",
-    body: "Invite links work once and expire in 7 days. Password reset links work once and expire in an hour, and asking for one never reveals whether an email has an account.",
+    body: "Invite links work once and expire in 7 days. Password reset links work once and expire in an hour, and the reset form gives the same reply whether or not an email has an account.",
   },
   {
     icon: ToggleRight,
-    title: "Nothing is public until you say so",
-    body: "Client portals start switched off. Cards stay private until you share them, and Stop sharing turns the link off at once.",
+    title: "You control what's public",
+    body: "Portals set up during onboarding start switched off, and any portal can be switched off in Client Portals. Cards stay private until you share them, and Stop sharing turns the link off at once.",
   },
   {
     icon: Server,
@@ -121,25 +121,31 @@ const PROVIDERS: { icon: Icon; name: string; role: string; sees: string }[] = [
     icon: Server,
     name: "Render",
     role: "Runs the app, in Oregon, U.S.",
-    sees: "Requests as they pass through. It doesn't keep your data.",
+    sees: "Requests as they pass through, and short activity logs (which page was asked for, and how long it took). Not what's in your answers or notes.",
   },
   {
     icon: Sparkles,
     name: "Anthropic (Claude)",
     role: "Writes answers, briefs, cards, the Morning Brief ranking and Research assistant replies.",
-    sees: "Your question, its sources, and any client notes you add. Anthropic doesn't train its models on this by default.",
+    sees: "Your question, its sources, and the client notes and practice details you've set up. Anthropic doesn't train its models on this by default.",
+  },
+  {
+    icon: Sparkles,
+    name: "OpenAI or Google Gemini",
+    role: "Backups for the Research assistant, used only if Anthropic is unavailable.",
+    sees: "The same as Anthropic for that conversation.",
   },
   {
     icon: Search,
     name: "Parallel",
-    role: "Searches the web and reads the pages behind an answer.",
-    sees: "Search terms and the links you add.",
+    role: "Searches the web, reads the pages behind an answer, and runs Dig deeper.",
+    sees: "Search terms and the links you add. For Dig deeper, also the question, the first answer and any client notes on it.",
   },
   {
     icon: Globe,
     name: "Perplexity",
-    role: "Web research on a person or topic in Research.",
-    sees: "The research question.",
+    role: "Web research in Research, and the strategy note in Path Finder.",
+    sees: "The research question. For Path Finder, the target office and the names of your contacts on a warm route, with how they're connected.",
   },
   {
     icon: Users,
@@ -157,15 +163,16 @@ const PROVIDERS: { icon: Icon; name: string; role: string; sees: string }[] = [
 
 export default function Security() {
   const [view, setView] = useState<View>("firm");
-  const query = useQuery<Overview>({ queryKey: ["/api/security/overview"] });
+  // Always refetch on arrival: portals, cards and invites change elsewhere.
+  const query = useQuery<Overview>({ queryKey: ["/api/security/overview"], staleTime: 0, refetchOnMount: "always" });
   const data = query.data;
 
-  const shared = data ? data.sharing.portalsLive + data.sharing.cardsShared : 0;
+  const reachable = data ? data.sharing.portalsLive + data.sharing.cardsShared + data.sharing.answerLinks : 0;
   const stats = (
     [
       data ? { label: plural(data.team.members, "person", "people") + " on your team", tone: "primary" } : null,
       data ? { label: plural(data.team.admins, "admin") } : null,
-      data ? { label: `${shared.toLocaleString()} shared outside your firm`, testId: "stat-shared" } : null,
+      data ? { label: `${reachable.toLocaleString()} reachable from outside`, testId: "stat-reachable" } : null,
     ] as (HeaderStat | null)[]
   ).filter((x): x is HeaderStat => x !== null);
 
@@ -373,7 +380,7 @@ function TeamPanel({ team }: { team: Overview["team"] }) {
     <Panel
       icon={Users}
       title="Who can get in"
-      description="Only people your admins invite can join your firm."
+      description="People join your firm only by invitation."
       testId="panel-team"
       footer={
         team.canManage ? (
@@ -394,8 +401,8 @@ function TeamPanel({ team }: { team: Overview["team"] }) {
         ))}
       </div>
       <p className="mt-4 text-sm text-muted-foreground">
-        Invite links work once and expire in 7 days. Each person belongs to one firm, and there is always at least one
-        admin.
+        Invite links work once and expire in 7 days. Each person belongs to one firm, and the Team page won't let you
+        remove your last admin.
       </p>
     </Panel>
   );
@@ -411,7 +418,7 @@ function SharingPanel({ sharing }: { sharing: Overview["sharing"] }) {
           ? "None yet"
           : `${sharing.portalsLive.toLocaleString()} of ${sharing.portalsTotal.toLocaleString()} switched on`,
       on: sharing.portalsLive > 0,
-      note: "A portal that's switched on is a public page that names your client. New portals start switched off.",
+      note: "A portal that's switched on is a public page that names your client. Switch one off anytime in Client Portals.",
       href: "/portals",
       link: "Review portals",
     },
@@ -437,8 +444,8 @@ function SharingPanel({ sharing }: { sharing: Overview["sharing"] }) {
   return (
     <Panel
       icon={Globe}
-      title="Shared outside your firm"
-      description="Everything someone outside your team could open right now."
+      title="Reachable from outside your firm"
+      description="Everything someone outside your team could open with the right link."
       testId="panel-sharing"
     >
       <ul className="space-y-4">

@@ -47,11 +47,16 @@ export function log(message: string, source = "express") {
 app.use((req, res, next) => {
   const start = Date.now();
   const path = req.path;
-  let capturedJsonResponse: Record<string, any> | undefined = undefined;
+  let errorMessage: string | undefined;
 
+  // Log the route, status and time only. Response bodies hold firm data
+  // (client notes, emails, answers), which must never land in hosting logs;
+  // for failures, keep just the short `message` we send back.
   const originalResJson = res.json;
   res.json = function (bodyJson, ...args) {
-    capturedJsonResponse = bodyJson;
+    if (res.statusCode >= 400 && bodyJson && typeof bodyJson.message === "string") {
+      errorMessage = bodyJson.message.slice(0, 200);
+    }
     return originalResJson.apply(res, [bodyJson, ...args]);
   };
 
@@ -59,10 +64,7 @@ app.use((req, res, next) => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse) {
-        logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
-      }
-
+      if (errorMessage) logLine += ` :: ${errorMessage}`;
       log(logLine);
     }
   });

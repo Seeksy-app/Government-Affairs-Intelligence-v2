@@ -56,13 +56,29 @@ export default function SettingsPage() {
   const { data: userRole } = useQuery<UserRole>({ queryKey: ["/api/user/role"], enabled: !!user });
   const hasFirm = !!userRole?.clientId || !!userRole?.impersonatingClientId;
 
-  // Links like /settings#team land on that section once the sections render.
+  // Links like /settings#team land on that section. Sections render after
+  // their own data loads, so wait (up to ~8s) for the target to appear.
   useEffect(() => {
-    const id = window.location.hash.slice(1);
-    if (!id || !userRole) return;
-    const t = window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: "start" }), 300);
-    return () => window.clearTimeout(t);
-  }, [userRole]);
+    let timer: number | undefined;
+    const go = () => {
+      window.clearTimeout(timer);
+      const id = window.location.hash.slice(1);
+      if (!id) return;
+      let tries = 0;
+      const attempt = () => {
+        const el = document.getElementById(id);
+        if (el) return el.scrollIntoView({ block: "start" });
+        if (++tries < 40) timer = window.setTimeout(attempt, 200);
+      };
+      attempt();
+    };
+    go();
+    window.addEventListener("hashchange", go);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("hashchange", go);
+    };
+  }, []);
 
   return (
     <PageShell>
