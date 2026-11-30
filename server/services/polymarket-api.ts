@@ -67,10 +67,11 @@ interface GammaEvent {
 
 const cache = new Map<string, { at: number; events: GammaEvent[] }>();
 
-// Up to 300 of a tag's most-traded open events (3 pages of 100).
-async function eventsForTag(tag: string): Promise<GammaEvent[]> {
+// Up to 300 of a tag's most-traded open events (3 pages of 100). `failed`
+// says Polymarket didn't answer and these are the last good copy (or none).
+async function eventsForTag(tag: string): Promise<{ events: GammaEvent[]; failed: boolean }> {
   const hit = cache.get(tag);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.events;
+  if (hit && Date.now() - hit.at < CACHE_MS) return { events: hit.events, failed: false };
   try {
     const events: GammaEvent[] = [];
     for (let offset = 0; offset < 300; offset += 100) {
@@ -82,10 +83,10 @@ async function eventsForTag(tag: string): Promise<GammaEvent[]> {
       if (page.length < 100) break;
     }
     cache.set(tag, { at: Date.now(), events });
-    return events;
+    return { events, failed: false };
   } catch (err) {
     console.warn(`[polymarket] ${tag} failed:`, (err as Error).message);
-    return hit?.events ?? []; // last good copy beats nothing
+    return { events: hit?.events ?? [], failed: true }; // last good copy beats nothing
   }
 }
 
@@ -109,19 +110,26 @@ function groupedTitle(eventTitle: string, item: string): string {
   return `${eventTitle} — ${item}`;
 }
 
-// Yes/No markets only; a multi-outcome event keeps its 6 likeliest outcomes
+const MAX_ANSWERS = 12;
+
+// Yes/No markets only; a multi-outcome event keeps its 12 likeliest outcomes
 // so "2028 nominee" doesn't bury everything else under 128 names.
 function normalize(event: GammaEvent, category: string): NormalizedMarket[] {
-  const open = (event.markets ?? []).filter((m) => m.active !== false && !m.closed);
+  const all = event.markets ?? [];
+  const open = all.filter((m) => m.active !== false && !m.closed);
   const rows: NormalizedMarket[] = [];
   for (const m of open) {
     const outcomes = parseList(m.outcomes);
     const prices = parseList(m.outcomePrices).map(num);
     if (outcomes[0]?.toLowerCase() !== "yes" || prices.length < 2) continue;
+    // Settled in all but name; judged on the raw price, so a 0.4% long shot
+    // stays (it shows as "<1%").
+    if (prices[0] <= 0 || prices[0] >= 1) continue;
     const yes = Math.round(prices[0] * 100);
     const no = Math.round(prices[1] * 100); // quoted separately; not always 100 − yes
-    if (yes <= 0 || yes >= 100) continue; // settled in all but name
-    const grouped = open.length > 1 && m.groupItemTitle;
+    // Named answers of a multi-answer event keep their name even when the
+    // others have closed.
+    const grouped = all.length > 1 && m.groupItemTitle;
     rows.push({
       ticker: `pm-${m.id}`,
       event_ticker: event.slug,
@@ -142,18 +150,34 @@ function normalize(event: GammaEvent, category: string): NormalizedMarket[] {
       url: `https://polymarket.com/event/${event.slug}`,
     });
   }
-  // Only multi-outcome events (candidates, dates) are trimmed to the likeliest six.
+  // Multi-outcome events (candidates, dates) keep their likeliest answers;
+  // a 2028 nominee field can run to 128 names, most under 1%.
   const multiOutcome = open.length > 1 && open.every((m) => !!m.groupItemTitle);
-  return multiOutcome ? rows.sort((a, b) => b.yes_price - a.yes_price).slice(0, 6) : rows;
+  return multiOutcome ? rows.sort((a, b) => b.yes_price - a.yes_price).slice(0, MAX_ANSWERS) : rows;
 }
 
-export async function polymarketMarkets(category: string, limit = 200): Promise<NormalizedMarket[]> {
+/**
+ * A category's open markets, most-traded questions first. Questions are never
+ * split: the limit is reached by whole events. `stale` is true when any topic
+ * failed to load; it throws when nothing loaded at all.
+ */
+export async function polymarketMarkets(
+  category: string,
+  limit = 200,
+): Promise<{ markets: NormalizedMarket[]; stale: boolean }> {
   const tags = CATEGORY_TAGS[category] ?? CATEGORY_TAGS.Politics;
   const lists = await Promise.all(tags.map(eventsForTag));
+  const stale = lists.some((l) => l.failed);
+  if (lists.every((l) => l.failed && l.events.length === 0)) throw new Error("Polymarket unavailable");
   const seen = new Set<string>();
   const events = lists
-    .flat()
+    .flatMap((l) => l.events)
     .filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true)))
     .sort((a, b) => num(b.volume24hr) - num(a.volume24hr));
-  return events.flatMap((e) => normalize(e, category)).slice(0, limit);
+  const markets: NormalizedMarket[] = [];
+  for (const e of events) {
+    if (markets.length >= limit) break;
+    markets.push(...normalize(e, category));
+  }
+  return { markets, stale };
 }

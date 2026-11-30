@@ -5991,7 +5991,10 @@ ${context ? `Context from recent research:\n${context}` : ""}`;
       const category = typeof req.query.category === "string" ? req.query.category : "Politics";
       const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? "200")) || 200, 1), 300);
       const { polymarketMarkets } = await import("./services/polymarket-api");
-      res.json({ markets: await polymarketMarkets(category, limit), cursor: null });
+      const { markets, stale } = await polymarketMarkets(category, limit);
+      // stale: Polymarket didn't answer for at least one topic, so some odds
+      // are from our last good copy (or missing).
+      res.json({ markets, stale, cursor: null });
     } catch (error) {
       console.error("Error fetching Polymarket markets:", error);
       res.status(500).json({ message: "Failed to fetch Polymarket markets" });
@@ -6013,7 +6016,8 @@ ${context ? `Context from recent research:\n${context}` : ""}`;
         });
         markets = result?.markets || [];
       } else if (category && typeof category === "string") {
-        markets = await kalshiApi.searchMarketsByCategory(category, requestLimit);
+        // whole_events=1 keeps every answer of a question together under the limit.
+        markets = await kalshiApi.searchMarketsByCategory(category, requestLimit, req.query.whole_events === "1");
       } else {
         markets = await kalshiApi.searchPoliticalMarkets(requestLimit);
       }

@@ -178,6 +178,16 @@ function savedCategory(): string {
   return MARKET_CATEGORIES.some((c) => c.id === id) ? (id as string) : "politics";
 }
 
+/**
+ * Polymarket reports dollars; Kalshi reports contracts traded (each pays $1
+ * if right), so its volume is a count, not a dollar figure.
+ */
+function fmtVolume(n: number, source: MarketSource): string {
+  if (source === "polymarket") return formatVolume(n);
+  const v = n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n.toLocaleString();
+  return `${v} contracts`;
+}
+
 /** "72%", with the extremes said plainly instead of as 0% / 100%. */
 function pct(n: number): string {
   if (n <= 0) return "<1%";
@@ -227,9 +237,9 @@ function groupEvents(markets: Market[]): MarketEvent[] {
   const events = Array.from(byKey.values());
   for (const ev of events) {
     ev.outcomes.sort((a, b) => b.yes_price - a.yes_price);
-    // A lone market with a named answer ("Hakeem Jeffries") still reads as a
-    // list of one; a lone Yes/No question shows its odds big.
-    ev.binary = ev.outcomes.length === 1 && !ev.outcomes[0].outcome;
+    // A question with a single market shows its odds big; its answer label
+    // ("Before 2027") becomes a line under the question.
+    ev.binary = ev.outcomes.length === 1;
     if (ev.outcomes.length === 1 && !ev.outcomes[0].event_title) ev.title = ev.outcomes[0].title;
   }
   return events;
@@ -242,9 +252,8 @@ function closeness(ev: MarketEvent): number {
   return Math.abs(a.yes_price - b.yes_price);
 }
 
-function sortEvents(events: MarketEvent[], sort: SortOption): MarketEvent[] {
+function sortEvents(events: MarketEvent[], sort: SortOption, now: number): MarketEvent[] {
   const out = [...events];
-  const now = Date.now();
   switch (sort) {
     case "today":
       return out.sort((a, b) => b.volume24h - a.volume24h || a.rank - b.rank);
@@ -272,19 +281,29 @@ function matchesSearch(ev: MarketEvent, q: string): boolean {
   if (!q) return true;
   if (ev.title.toLowerCase().includes(q)) return true;
   return ev.outcomes.some(
-    (m) => m.title.toLowerCase().includes(q) || (m.outcome?.toLowerCase().includes(q) ?? false) || m.ticker.toLowerCase().includes(q),
+    (m) =>
+      m.title.toLowerCase().includes(q) ||
+      outcomeLabel(m).toLowerCase().includes(q) ||
+      m.ticker.toLowerCase().includes(q),
   );
 }
 
-function closeLabel(closesAt: number): { text: string; tone: "soon" | "past" | "plain" } | null {
+function closeLabel(closesAt: number, now: number): { text: string; tone: "soon" | "past" | "plain" } | null {
   if (!Number.isFinite(closesAt)) return null;
-  const now = Date.now();
   if (closesAt < now) return { text: "Awaiting result", tone: "past" };
   const d = new Date(closesAt);
-  const days = (closesAt - now) / 86_400_000;
-  if (days < 1) return { text: "Closes today", tone: "soon" };
+  // Calendar days in the viewer's time zone (DST-safe), not 24-hour blocks.
+  const startOfDay = (t: number) => {
+    const x = new Date(t);
+    x.setHours(0, 0, 0, 0);
+    return x;
+  };
+  const today = startOfDay(now);
+  const days = Math.round((startOfDay(closesAt).getTime() - today.getTime()) / 86_400_000);
+  if (days <= 0) return { text: "Closes today", tone: "soon" };
+  if (days === 1) return { text: "Closes tomorrow", tone: "soon" };
   if (days < 7) return { text: `Closes ${d.toLocaleDateString("en-US", { weekday: "short" })}`, tone: "soon" };
-  const sameYear = d.getFullYear() === new Date().getFullYear();
+  const sameYear = d.getFullYear() === today.getFullYear();
   return {
     text: `Closes ${d.toLocaleDateString("en-US", { month: "short", day: sameYear ? "numeric" : undefined, year: sameYear ? undefined : "numeric" })}`,
     tone: "plain",
@@ -305,21 +324,21 @@ export default function PredictionsPage() {
   const [topic, setTopic] = useState<Topic>("all");
   const [sort, setSort] = useState<SortOption>("traded");
   const [shown, setShown] = useState(PAGE_SIZE);
-  const [selected, setSelected] = useState<MarketEvent | null>(null);
-  const [, setTick] = useState(0);
-
-  // Re-render each minute so "Updated 3 min ago" stays true.
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // One clock for sorting and labels, ticking each minute so "Updated 3 min
+  // ago", "Closes today" and the closing order stay true.
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const id = window.setInterval(() => setTick((t) => t + 1), 60_000);
+    const id = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(id);
   }, []);
 
   const category = MARKET_CATEGORIES.find((c) => c.id === activeCategory) ?? MARKET_CATEGORIES[0];
 
-  const marketsQuery = useQuery<{ markets: Market[] }>({
+  const marketsQuery = useQuery<{ markets: Market[]; stale?: boolean }>({
     queryKey: [`/api/${source}/markets`, category.apiCategory],
     queryFn: async () => {
-      const params = new URLSearchParams({ status: "open", limit: "200", category: category.apiCategory });
+      const params = new URLSearchParams({ status: "open", limit: "400", category: category.apiCategory, whole_events: "1" });
       const res = await apiRequest("GET", `/api/${source}/markets?${params}`);
       return res.json();
     },
@@ -342,8 +361,14 @@ export default function PredictionsPage() {
   const visible = useMemo(() => {
     if (!events) return [];
     const filtered = events.filter((e) => matchesSearch(e, q) && (!isPolitics || matchesTopic(e, topic)));
-    return sortEvents(filtered, sort);
-  }, [events, q, isPolitics, topic, sort]);
+    return sortEvents(filtered, sort, now);
+  }, [events, q, isPolitics, topic, sort, now]);
+
+  // The open dialog follows refreshed odds; it closes if the question leaves.
+  const selected = selectedKey ? (events?.find((e) => e.key === selectedKey) ?? null) : null;
+  useEffect(() => {
+    setSelectedKey(null);
+  }, [source, category.id]);
 
   const filtersOn = q.length > 0 || (isPolitics && topic !== "all");
 
@@ -379,12 +404,11 @@ export default function PredictionsPage() {
       events
         ? (() => {
             const today = events.reduce((n, e) => n + e.volume24h, 0);
-            return today > 0 ? { label: `${formatVolume(today)} traded today`, testId: "stat-traded-today" } : null;
+            return today > 0 ? { label: `${fmtVolume(today, source)} traded today`, testId: "stat-traded-today" } : null;
           })()
         : null,
       events
         ? (() => {
-            const now = Date.now();
             const n = events.filter((e) => e.closesAt >= now && e.closesAt - now < 7 * 86_400_000).length;
             return n > 0 ? { label: `${n} closing this week`, testId: "stat-closing-week" } : null;
           })()
@@ -393,6 +417,7 @@ export default function PredictionsPage() {
   ).filter((x): x is HeaderStat => x !== null);
 
   const updated = dataUpdatedAt ? formatDistanceToNowStrict(dataUpdatedAt, { addSuffix: true }) : null;
+  const stale = (isError && !!data) || !!data?.stale;
 
   const body = (
     <div className="space-y-4">
@@ -472,11 +497,13 @@ export default function PredictionsPage() {
         </div>
       )}
 
-      {isError && data && (
+      {stale && (
         <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200" role="status">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <span>
-            {SOURCE_LABEL[source]} didn't answer just now, so these odds are from {updated ?? "earlier"}. We'll try again in a few minutes.
+            {data?.stale && !isError
+              ? `${SOURCE_LABEL[source]} didn't fully answer, so some questions may be missing or out of date. We'll try again in a few minutes.`
+              : `${SOURCE_LABEL[source]} didn't answer just now, so these odds are from ${updated ?? "earlier"}. We'll try again in a few minutes.`}
           </span>
         </div>
       )}
@@ -534,7 +561,7 @@ export default function PredictionsPage() {
           />
           <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
             {visible.slice(0, shown).map((ev) => (
-              <EventCard key={ev.key} ev={ev} icon={category.icon} onOpen={() => setSelected(ev)} />
+              <EventCard key={ev.key} ev={ev} icon={category.icon} source={source} now={now} onOpen={() => setSelectedKey(ev.key)} />
             ))}
           </div>
           {visible.length > shown && (
@@ -603,7 +630,7 @@ export default function PredictionsPage() {
         ))}
       </Tabs>
 
-      <EventDialog ev={selected} onClose={() => setSelected(null)} icon={category.icon} />
+      <EventDialog ev={selected} onClose={() => setSelectedKey(null)} icon={category.icon} source={source} now={now} />
     </PageShell>
   );
 }
@@ -613,12 +640,14 @@ export default function PredictionsPage() {
 // ---------------------------------------------------------------------------
 
 function Thumb({ src, icon: Icon, size = "md" }: { src: string | null; icon: LucideIcon; size?: "md" | "lg" }) {
-  const [failed, setFailed] = useState(false);
+  // Remember which URL failed, so a new image gets its own chance.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const failed = !!src && failedSrc === src;
   const box = size === "lg" ? "h-14 w-14" : "h-11 w-11";
   return (
     <div className={`${box} grid shrink-0 place-items-center overflow-hidden rounded-lg border bg-muted`}>
       {src && !failed ? (
-        <img src={src} alt="" className="h-full w-full object-cover" loading="lazy" onError={() => setFailed(true)} />
+        <img src={src} alt="" className="h-full w-full object-cover" loading="lazy" onError={() => setFailedSrc(src)} />
       ) : (
         <Icon className="h-5 w-5 text-muted-foreground" aria-hidden />
       )}
@@ -637,8 +666,8 @@ function OddsBar({ value, lead }: { value: number; lead: boolean }) {
   );
 }
 
-function CloseChip({ closesAt }: { closesAt: number }) {
-  const c = closeLabel(closesAt);
+function CloseChip({ closesAt, now }: { closesAt: number; now: number }) {
+  const c = closeLabel(closesAt, now);
   if (!c) return null;
   const tone =
     c.tone === "soon"
@@ -649,16 +678,41 @@ function CloseChip({ closesAt }: { closesAt: number }) {
   return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}>{c.text}</span>;
 }
 
-function EventCard({ ev, icon, onOpen }: { ev: MarketEvent; icon: LucideIcon; onOpen: () => void }) {
+/** The single market's answer label, when it adds something to the question. */
+function binaryNote(ev: MarketEvent): string | null {
+  const m = ev.outcomes[0];
+  if (!ev.binary || !m) return null;
+  const label = m.outcome || m.subtitle;
+  if (!label || /^yes$/i.test(label) || ev.title.toLowerCase().includes(label.toLowerCase())) return null;
+  return label;
+}
+
+function EventCard({
+  ev,
+  icon,
+  source,
+  now,
+  onOpen,
+}: {
+  ev: MarketEvent;
+  icon: LucideIcon;
+  source: MarketSource;
+  now: number;
+  onOpen: () => void;
+}) {
   const lead = ev.outcomes[0];
+  const note = binaryNote(ev);
   const extra = ev.outcomes.length - OUTCOMES_ON_CARD;
   return (
     <div className="group flex flex-col rounded-xl border bg-card p-4 shadow-sm transition hover:border-[#078ACB]/40 hover:shadow-md" data-testid={`card-market-${ev.key}`}>
       <button type="button" onClick={onOpen} className="flex items-start gap-3 text-left" aria-label={`Open ${ev.title}`}>
         <Thumb src={ev.image} icon={icon} />
-        <h3 className="min-w-0 flex-1 text-[15px] font-semibold leading-snug text-foreground line-clamp-3 group-hover:text-[#078ACB]" title={ev.title}>
-          {ev.title}
-        </h3>
+        <span className="min-w-0 flex-1">
+          <h3 className="text-[15px] font-semibold leading-snug text-foreground line-clamp-3 group-hover:text-[#078ACB]" title={ev.title}>
+            {ev.title}
+          </h3>
+          {note && <span className="mt-0.5 block text-sm text-muted-foreground">{note}</span>}
+        </span>
       </button>
 
       <div className="mt-4 flex-1">
@@ -690,9 +744,9 @@ function EventCard({ ev, icon, onOpen }: { ev: MarketEvent; icon: LucideIcon; on
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t pt-3 text-xs text-muted-foreground">
-        <CloseChip closesAt={ev.closesAt} />
-        <span className="tabular-nums">{formatVolume(ev.volume)} traded</span>
-        {ev.volume24h > 0 && <span className="tabular-nums text-[#078ACB]">+{formatVolume(ev.volume24h)} today</span>}
+        <CloseChip closesAt={ev.closesAt} now={now} />
+        <span className="tabular-nums">{fmtVolume(ev.volume, source)} traded</span>
+        {ev.volume24h > 0 && <span className="tabular-nums text-[#078ACB]">+{fmtVolume(ev.volume24h, source)} today</span>}
         <button type="button" onClick={onOpen} className="ml-auto font-semibold text-foreground/80 hover:text-[#078ACB]" data-testid={`button-expand-${ev.key}`}>
           {extra > 0 ? `All ${ev.outcomes.length} answers` : "Details"}
         </button>
@@ -701,9 +755,22 @@ function EventCard({ ev, icon, onOpen }: { ev: MarketEvent; icon: LucideIcon; on
   );
 }
 
-function EventDialog({ ev, onClose, icon }: { ev: MarketEvent | null; onClose: () => void; icon: LucideIcon }) {
+function EventDialog({
+  ev,
+  onClose,
+  icon,
+  source,
+  now,
+}: {
+  ev: MarketEvent | null;
+  onClose: () => void;
+  icon: LucideIcon;
+  source: MarketSource;
+  now: number;
+}) {
   const lead = ev?.outcomes[0];
-  const sourceName = lead?.source === "polymarket" ? "Polymarket" : "Kalshi";
+  const sourceName = SOURCE_LABEL[source];
+  const note = ev ? binaryNote(ev) : null;
   return (
     <Dialog open={!!ev} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
@@ -715,8 +782,9 @@ function EventDialog({ ev, onClose, icon }: { ev: MarketEvent | null; onClose: (
                 <div className="min-w-0">
                   <DialogTitle className="text-lg font-bold leading-snug">{ev.title}</DialogTitle>
                   <DialogDescription className="mt-1 flex flex-wrap items-center gap-2">
+                    {note && <span className="text-foreground/80">{note} ·</span>}
                     <span>{sourceName}</span>
-                    <CloseChip closesAt={ev.closesAt} />
+                    <CloseChip closesAt={ev.closesAt} now={now} />
                   </DialogDescription>
                 </div>
               </div>
@@ -748,11 +816,11 @@ function EventDialog({ ev, onClose, icon }: { ev: MarketEvent | null; onClose: (
             <div className="grid grid-cols-3 gap-3 rounded-xl border bg-muted/30 p-3 text-center">
               <div>
                 <p className="text-xs text-muted-foreground">Traded</p>
-                <p className="font-semibold tabular-nums">{formatVolume(ev.volume)}</p>
+                <p className="font-semibold tabular-nums">{fmtVolume(ev.volume, source)}</p>
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">Today</p>
-                <p className="font-semibold tabular-nums">{ev.volume24h > 0 ? formatVolume(ev.volume24h) : "—"}</p>
+                <p className="font-semibold tabular-nums">{ev.volume24h > 0 ? fmtVolume(ev.volume24h, source) : "—"}</p>
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">Closes</p>

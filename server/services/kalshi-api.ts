@@ -6,7 +6,31 @@ const KALSHI_BASE_URL = "https://api.elections.kalshi.com/trade-api/v2";
 // across requests and API instances — one crawl serves the dashboard and
 // every predictions-page category tab.
 const MARKETS_CACHE_TTL_MS = 5 * 60 * 1000;
-let allMarketsCache: { markets: KalshiMarket[]; fetchedAt: number } | null = null;
+let allMarketsCache: { markets: KalshiMarket[]; fetchedAt: number; ttl: number } | null = null;
+// A crawl that lost a page is kept only briefly, so the next request retries.
+const PARTIAL_CACHE_TTL_MS = 60 * 1000;
+// Nested markets can outlive trading inside an open event; these are done.
+const FINISHED_STATUSES = new Set(["closed", "settled", "determined", "finalized", "deactivated"]);
+
+/**
+ * The first markets up to `limit`, never splitting a question: once one
+ * answer of an event is in, all of that event's answers come along.
+ */
+export function limitByEvent<T extends { event_ticker: string; ticker: string }>(markets: T[], limit: number): T[] {
+  const byEvent = new Map<string, T[]>();
+  for (const m of markets) {
+    const k = m.event_ticker || m.ticker;
+    const list = byEvent.get(k);
+    if (list) list.push(m);
+    else byEvent.set(k, [m]);
+  }
+  const out: T[] = [];
+  for (const list of Array.from(byEvent.values())) {
+    if (out.length >= limit) break;
+    out.push(...list);
+  }
+  return out;
+}
 
 // UI category names → Kalshi's actual event categories. The old code exact-
 // matched UI strings ("Tech", "Culture") against Kalshi's names ("Science and
@@ -363,7 +387,7 @@ class KalshiAPI {
   // (250+ calls) that tripped Kalshi's rate limit on every page load.
   private async ensureMarketsCache(): Promise<KalshiMarket[]> {
     const now = Date.now();
-    if (allMarketsCache && now - allMarketsCache.fetchedAt < MARKETS_CACHE_TTL_MS) {
+    if (allMarketsCache && now - allMarketsCache.fetchedAt < allMarketsCache.ttl) {
       return allMarketsCache.markets;
     }
 
@@ -371,6 +395,7 @@ class KalshiAPI {
     const allMarkets: KalshiMarket[] = [];
     const seenTickers = new Set<string>();
     let cursor: string | undefined;
+    let failed = false;
     for (let page = 0; page < 8; page++) {
       const path = `/events?status=open&limit=200&with_nested_markets=true${cursor ? `&cursor=${cursor}` : ""}`;
       const result = await this.request<{ events: Array<KalshiEvent & { markets?: KalshiMarketRaw[] }>; cursor?: string }>(
@@ -378,10 +403,15 @@ class KalshiAPI {
         "GET",
         false,
       );
-      if (!result?.events?.length) break;
+      if (!result) {
+        failed = true; // a page didn't load: the crawl is partial
+        break;
+      }
+      if (!result.events?.length) break;
       for (const event of result.events) {
         for (const rawMarket of event.markets ?? []) {
           if (seenTickers.has(rawMarket.ticker)) continue;
+          if (rawMarket.status && FINISHED_STATUSES.has(rawMarket.status.toLowerCase())) continue;
           seenTickers.add(rawMarket.ticker);
           const market = transformMarket(rawMarket);
           market.category = event.category ?? market.category;
@@ -392,6 +422,19 @@ class KalshiAPI {
       cursor = result.cursor;
       if (!cursor) break;
     }
+    // Stopping at the eight-page cap is by design, not a failure.
+    const complete = !failed;
+    if (failed && allMarkets.length === 0 && !allMarketsCache) {
+      throw new Error("Kalshi markets crawl failed");
+    }
+
+    if (!complete && allMarketsCache && allMarketsCache.markets.length > 0) {
+      // Keep the last full copy rather than replacing it with half a crawl;
+      // try again in a minute.
+      console.warn(`[Kalshi] Markets crawl incomplete; keeping the last full copy`);
+      allMarketsCache = { ...allMarketsCache, fetchedAt: now, ttl: PARTIAL_CACHE_TTL_MS };
+      return allMarketsCache.markets;
+    }
 
     // Rank by real trading activity so live markets lead and dead placeholder
     // markets (50% / Vol 0, closing in 2099) sink to the bottom.
@@ -399,9 +442,11 @@ class KalshiAPI {
     allMarkets.sort((a, b) => activity(b) - activity(a));
 
     const liveCount = allMarkets.filter((m) => activity(m) > 0).length;
-    console.log(`[Kalshi] Markets cache: ${allMarkets.length} total, ${liveCount} with trading activity`);
+    console.log(
+      `[Kalshi] Markets cache: ${allMarkets.length} total, ${liveCount} with trading activity${complete ? "" : " (partial crawl)"}`,
+    );
 
-    allMarketsCache = { markets: allMarkets, fetchedAt: now };
+    allMarketsCache = { markets: allMarkets, fetchedAt: now, ttl: complete ? MARKETS_CACHE_TTL_MS : PARTIAL_CACHE_TTL_MS };
     return allMarkets;
   }
 
@@ -457,12 +502,12 @@ class KalshiAPI {
     return brandingMap;
   }
 
-  async searchMarketsByCategory(category: string, limit: number = 200): Promise<KalshiMarket[]> {
+  async searchMarketsByCategory(category: string, limit: number = 200, wholeEvents = false): Promise<KalshiMarket[]> {
     const kalshiCategories = new Set(CATEGORY_ALIASES[category] ?? [category]);
     const markets = await this.ensureMarketsCache();
     const matched = markets.filter((m) => m.category && kalshiCategories.has(m.category));
     console.log(`[Kalshi] Category "${category}" → [${Array.from(kalshiCategories).join(", ")}]: ${matched.length} markets`);
-    return matched.slice(0, limit);
+    return wholeEvents ? limitByEvent(matched, limit) : matched.slice(0, limit);
   }
 
   async getAvailableCategories(): Promise<string[]> {
