@@ -10,6 +10,7 @@ import {
   Globe,
   KeyRound,
   Layers,
+  LayoutDashboard,
   Lock,
   LogOut,
   Mail,
@@ -158,6 +159,12 @@ const PROVIDERS: { icon: Icon; name: string; role: string; sees: string }[] = [
     name: "Resend",
     role: "Sends invites, password resets, bill alerts and card replies.",
     sees: "The recipient's email address and the message.",
+  },
+  {
+    icon: LayoutDashboard,
+    name: "Miro",
+    role: "Builds the board when you export a contact to Miro.",
+    sees: "The contact's name, current position and organization, career history and connections.",
   },
 ];
 

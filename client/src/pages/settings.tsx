@@ -56,9 +56,12 @@ export default function SettingsPage() {
   const { data: userRole } = useQuery<UserRole>({ queryKey: ["/api/user/role"], enabled: !!user });
   const hasFirm = !!userRole?.clientId || !!userRole?.impersonatingClientId;
 
-  // Links like /settings#team land on that section. Sections render after
-  // their own data loads, so wait (up to ~8s) for the target to appear.
+  // Links like /settings#team land on that section. Wait for the role first
+  // (until then a placeholder can hold the same id), then for the section
+  // itself, which renders after its own data loads (up to ~8s).
+  const roleReady = userRole !== undefined;
   useEffect(() => {
+    if (!roleReady) return;
     let timer: number | undefined;
     const go = () => {
       window.clearTimeout(timer);
@@ -78,7 +81,7 @@ export default function SettingsPage() {
       window.clearTimeout(timer);
       window.removeEventListener("hashchange", go);
     };
-  }, []);
+  }, [roleReady]);
 
   return (
     <PageShell>
