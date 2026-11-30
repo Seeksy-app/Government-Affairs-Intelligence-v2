@@ -44,9 +44,12 @@ export function PageHeader({
   const visibleStats = stats?.filter((s) => s.label !== null && s.label !== undefined && s.label !== false) ?? [];
 
   if (variant === "band") {
+    // overflow-clip, not overflow-hidden: the glow pokes past the right edge,
+    // and a hidden-overflow box still scrolls when a control inside it gets
+    // focus, sliding the title out of view. A clipped box can't scroll.
     return (
       <div
-        className={cn("ga-band dark relative mb-6 overflow-hidden rounded-xl px-5 py-5 text-foreground sm:px-7 sm:py-6", className)}
+        className={cn("ga-band dark relative mb-6 overflow-clip rounded-xl px-5 py-5 text-foreground sm:px-7 sm:py-6", className)}
         data-page-header="band"
       >
         <div aria-hidden className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-[#078ACB]/25 blur-3xl" />
