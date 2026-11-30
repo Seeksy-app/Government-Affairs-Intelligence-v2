@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { friendlyError } from "@/lib/api-errors";
 import { useToast } from "@/hooks/use-toast";
 import { Lock, Eye, EyeOff, CheckCircle, AlertCircle } from "lucide-react";
 
@@ -32,6 +33,8 @@ export default function ResetPasswordPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [resetSuccess, setResetSuccess] = useState(false);
+  // False when the password changed but other devices couldn't be signed out.
+  const [signedOutElsewhere, setSignedOutElsewhere] = useState(true);
 
   const form = useForm<ResetPasswordForm>({
     resolver: zodResolver(resetPasswordSchema),
@@ -49,13 +52,14 @@ export default function ResetPasswordPage() {
       });
       return response.json();
     },
-    onSuccess: () => {
+    onSuccess: (data: { signedOutElsewhere?: boolean }) => {
+      setSignedOutElsewhere(data?.signedOutElsewhere !== false);
       setResetSuccess(true);
     },
     onError: (error: Error) => {
       toast({
         title: "Reset Failed",
-        description: error.message || "Failed to reset password. The link may have expired.",
+        description: friendlyError(error) || "Failed to reset password. The link may have expired.",
         variant: "destructive",
       });
     },
@@ -100,7 +104,9 @@ export default function ResetPasswordPage() {
             </div>
             <CardTitle>Password Reset Complete</CardTitle>
             <CardDescription>
-              Your password has been reset successfully.
+              {signedOutElsewhere
+                ? "Your password has been reset, and you've been signed out on your other devices."
+                : "Your password was changed, but we couldn't sign you out on your other devices. Sign out on them yourself, or contact support@governmentaffairs.io."}
             </CardDescription>
           </CardHeader>
           <CardContent>
