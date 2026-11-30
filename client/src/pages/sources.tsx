@@ -153,10 +153,10 @@ const SOURCES: Source[] = [
     name: "GPO govinfo",
     category: "government",
     icon: FileText,
-    description: "The Government Publishing Office's Congressional Record and official publications.",
-    usedIn: ["Reference"],
+    description: "The Government Publishing Office's official bill texts. We search it so you can find a bill by name or topic, not just its number.",
+    usedIn: ["Bills", "Bill Influence"],
     url: "https://www.govinfo.gov",
-    live: "reference",
+    live: "congress",
   },
   // Directories & markets
   {

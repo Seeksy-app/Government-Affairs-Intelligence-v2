@@ -8531,6 +8531,19 @@ Format exactly: one short sentence of overview, then numbered steps, each on its
               ...(chamber && chamber !== "all" ? [eq(legistormStaffers.chamber, chamber)] : [])
             )
           )
+          // "Key staff" means the senior people, not whoever sorts first
+          // (Durbin's card used to lead with an intern).
+          .orderBy(sql`case
+            when ${legistormStaffers.currentTitle} ilike '%chief of staff%' and ${legistormStaffers.currentTitle} not ilike '%deputy%' then 0
+            when ${legistormStaffers.currentTitle} ilike '%legislative director%' then 1
+            when ${legistormStaffers.currentTitle} ilike '%deputy chief of staff%' then 2
+            when ${legistormStaffers.currentTitle} ilike '%policy director%' or ${legistormStaffers.currentTitle} ilike '%staff director%' then 3
+            when ${legistormStaffers.currentTitle} ilike '%communications director%' or ${legistormStaffers.currentTitle} ilike '%counsel%' then 4
+            when ${legistormStaffers.currentTitle} ilike '%senior%' or ${legistormStaffers.currentTitle} ilike '%director%' then 5
+            when ${legistormStaffers.currentTitle} ilike '%scheduler%' then 6
+            when ${legistormStaffers.currentTitle} ilike '%legislative assistant%' then 7
+            when ${legistormStaffers.currentTitle} ilike '%intern%' then 99
+            else 50 end`, legistormStaffers.fullName)
           .limit(5);
 
         return {
