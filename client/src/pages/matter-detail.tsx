@@ -627,7 +627,7 @@ export default function MatterDetailPage() {
 
         <section
           className={`flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-sm ${
-            showStart ? "" : "h-[min(calc(100dvh-7rem),760px)] min-h-[26rem] lg:sticky lg:top-20"
+            showStart ? "" : "h-[max(24rem,calc(100dvh-23rem))] max-h-[760px] lg:sticky lg:top-20"
           }`}
           aria-label="Ask about this project"
         >
