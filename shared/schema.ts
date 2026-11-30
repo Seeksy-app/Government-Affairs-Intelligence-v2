@@ -1669,6 +1669,8 @@ export const briefs = pgTable("briefs", {
   title: text("title").notNull(),
   clientContext: text("client_context"),
   sensitivity: text("sensitivity").notNull().default("internal"), // 'internal' | 'shareable'
+  // Set when someone switches the private link off; null = the link works.
+  linkDisabledAt: timestamp("link_disabled_at"),
   status: text("status").notNull().default("draft"),              // draft | generating | ready | failed
   content: jsonb("content").$type<BriefContent>(),
   modelUsed: text("model_used"),
@@ -1681,6 +1683,7 @@ export const briefs = pgTable("briefs", {
 export const insertBriefSchema = createInsertSchema(briefs).omit({
   id: true,
   publicUuid: true,
+  linkDisabledAt: true,
   status: true,
   content: true,
   modelUsed: true,

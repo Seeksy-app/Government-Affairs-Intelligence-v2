@@ -1,161 +1,27 @@
 import { useEffect } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Shield, Lock, Server, Database, Eye, FileCheck, Globe, Key, Users, RefreshCw, ExternalLink } from "lucide-react";
 import { Link } from "wouter";
+import { ArrowRight, BadgeCheck, Globe, Linkedin, Mail } from "lucide-react";
+import { PageHeader, PageShell, SectionHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
+import { GaMark } from "@/components/ga-mark";
+import { ON_OUR_LIST, PROTECTIONS } from "@/lib/security-facts";
+import { IconTile, ProviderList, PublicSourcesNote, Tile } from "@/components/security-parts";
 
-const infrastructure = [
-  {
-    icon: Server,
-    title: "Google Cloud Platform (GCP)",
-    description: "Our platform is hosted on Google Cloud Platform data centers in the United States, providing enterprise-grade infrastructure with 99.9% uptime SLA, automatic failover, and geographic redundancy.",
-  },
-  {
-    icon: Database,
-    title: "PostgreSQL on Google Cloud SQL",
-    description: "All data is stored in fully managed PostgreSQL databases via Google Cloud SQL with automated backups, point-in-time recovery, and high-availability configurations.",
-  },
-  {
-    icon: Globe,
-    title: "Replit Deployments",
-    description: "Application deployments are managed through Replit's infrastructure with automatic TLS certificate provisioning, health checks, and zero-downtime deployments.",
-  },
+// Public Security & Privacy page (/security-privacy). The protections and the
+// provider list come from lib/security-facts.ts, the same source as the
+// in-app Security page, so the two always say the same thing. Every claim
+// here must be true today.
+
+const UPDATED = "November 30, 2026";
+
+const AT_A_GLANCE = [
+  "Hosted in the U.S. (Oregon)",
+  "Encrypted in transit and on disk",
+  "Passwords never stored",
+  "Every shared link can be switched off",
 ];
 
-const encryption = [
-  {
-    icon: Lock,
-    title: "AES-256 Encryption at Rest",
-    description: "All stored data is encrypted using AES-256 server-side encryption, the same standard used by banks and government agencies.",
-  },
-  {
-    icon: Shield,
-    title: "TLS 1.2+ Encryption in Transit",
-    description: "All data transmitted between your browser and our servers is protected with TLS 1.2 or higher, ensuring end-to-end encrypted communication.",
-  },
-  {
-    icon: Key,
-    title: "Secure Key Management",
-    description: "Encryption keys are managed through Google Cloud KMS with automatic rotation, hardware-backed security modules, and strict access controls.",
-  },
-];
-
-const accessControls = [
-  {
-    icon: Users,
-    title: "Multi-Tenant Data Isolation",
-    description: "Each client firm's data is fully isolated. Users can only access data belonging to their assigned organization, enforced at the database query level.",
-  },
-  {
-    icon: Lock,
-    title: "Password Security",
-    description: "All passwords are hashed using bcrypt with industry-standard salt rounds. Plaintext passwords are never stored or logged.",
-  },
-  {
-    icon: Key,
-    title: "Session-Based Authentication",
-    description: "Secure session cookies with HTTP-only and secure flags prevent cross-site scripting (XSS) and session hijacking attacks.",
-  },
-  {
-    icon: Eye,
-    title: "Role-Based Access Control",
-    description: "Granular permission system with distinct roles (Super Admin, Client Admin, User) ensures users only access features appropriate to their role.",
-  },
-];
-
-const compliance = [
-  {
-    title: "SOC 2 Type II",
-    description: "Our infrastructure provider (Replit / GCP) maintains SOC 2 Type II certification, demonstrating ongoing adherence to security, availability, and confidentiality controls.",
-  },
-  {
-    title: "Vendor Security Assessments",
-    description: "All third-party integrations undergo rigorous security review. API keys and credentials are stored as encrypted secrets, never in source code.",
-  },
-  {
-    title: "Data Minimization",
-    description: "We collect only the data necessary to provide our services. Personal information is processed in accordance with our Privacy Policy.",
-  },
-  {
-    title: "Regular Security Reviews",
-    description: "Our security posture is continuously evaluated with automated vulnerability scanning, dependency auditing, and code review processes.",
-  },
-];
-
-const dataHandling = [
-  {
-    icon: Database,
-    title: "Automated Backups",
-    description: "Database backups run automatically with point-in-time recovery capability, ensuring your data can be restored in the event of any incident.",
-  },
-  {
-    icon: RefreshCw,
-    title: "Disaster Recovery",
-    description: "GCP's built-in redundancy and backup tools enable rapid recovery with minimal data loss, maintaining business continuity for your operations.",
-  },
-  {
-    icon: FileCheck,
-    title: "Audit Logging",
-    description: "Key actions are logged for accountability and troubleshooting, providing a clear trail of system activity.",
-  },
-  {
-    icon: Shield,
-    title: "Secrets Management",
-    description: "All API keys, tokens, and sensitive configuration values are stored using Replit's encrypted secrets management system, separate from application code.",
-  },
-];
-
-const thirdPartyProcessors = [
-  {
-    name: "LegiStorm",
-    purpose: "Congressional staff directory data. API requests include staffer names and search queries to retrieve directory information.",
-    privacyUrl: "https://www.legistorm.com/index/privacy.html",
-    privacyLabel: "LegiStorm Privacy Policy",
-  },
-  {
-    name: "People Data Labs (PDL)",
-    purpose: "Contact enrichment and career data. Search queries include names, emails, or company names to retrieve professional profiles and career histories.",
-    privacyUrl: "https://www.peopledatalabs.com/privacy-policy",
-    privacyLabel: "PDL Privacy Policy",
-  },
-  {
-    name: "Perplexity AI",
-    purpose: "AI-powered research and analysis. Research questions and staffer names are sent as prompts to generate intelligence reports and career research.",
-    privacyUrl: "https://www.perplexity.ai/hub/legal/privacy-policy",
-    privacyLabel: "Perplexity Privacy Policy",
-  },
-  {
-    name: "OpenAI",
-    purpose: "AI chat and research capabilities. Queries are processed via the API platform. OpenAI does not train on API data by default and offers zero data retention for qualifying organizations.",
-    privacyUrl: "https://openai.com/enterprise-privacy/",
-    privacyLabel: "OpenAI Enterprise Privacy",
-  },
-  {
-    name: "Firecrawl",
-    purpose: "Web scraping and content extraction. URLs submitted for scraping are sent to Firecrawl's service for processing. SOC 2 Type II certified.",
-    privacyUrl: "https://www.firecrawl.dev/privacy-policy",
-    privacyLabel: "Firecrawl Privacy Policy",
-  },
-  {
-    name: "Congress.gov API",
-    purpose: "Public government data on Members of Congress, bills, and legislative activity. This is a publicly available government service.",
-    privacyUrl: "https://www.congress.gov/privacy-policy",
-    privacyLabel: "Congress.gov Privacy Policy",
-  },
-  {
-    name: "Kalshi",
-    purpose: "Prediction market data for political event forecasting. Market queries and event data are retrieved through their API.",
-    privacyUrl: "https://kalshi.com/privacy-policy",
-    privacyLabel: "Kalshi Privacy Policy",
-  },
-  {
-    name: "Resend",
-    purpose: "Transactional email delivery for account notifications, verification emails, and daily briefs. Recipient email addresses are shared for delivery.",
-    privacyUrl: "https://resend.com/legal/privacy-policy",
-    privacyLabel: "Resend Privacy Policy",
-  },
-];
+const SUPPORT_EMAIL = "support@governmentaffairs.io";
 
 export default function SecurityPrivacyPage() {
   useEffect(() => {
@@ -163,236 +29,139 @@ export default function SecurityPrivacyPage() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-background p-6">
-      <div className="max-w-4xl mx-auto">
-        <div className="mb-6">
-          <Link href="/">
-            <Button variant="ghost" size="sm" data-testid="button-back-home">
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Back to Home
-            </Button>
-          </Link>
+    <div className="min-h-screen bg-[#F7F6F2] text-foreground dark:bg-background">
+      <header className="border-b bg-background/80 backdrop-blur">
+        <div className="mx-auto flex h-16 w-full max-w-[1600px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-10 xl:px-14 2xl:px-20">
+          <a href="https://governmentaffairs.io" className="flex items-center gap-2.5" data-testid="link-home">
+            <GaMark size={30} />
+            <span className="text-[15px] font-semibold tracking-tight">GovernmentAffairs.io</span>
+          </a>
+          <Button asChild size="sm" variant="outline">
+            <Link href="/login" data-testid="button-log-in">
+              Log in
+            </Link>
+          </Button>
         </div>
+      </header>
 
-        <div className="mb-8">
-          <div className="flex items-center gap-3 mb-2">
-            <Shield className="w-8 h-8 text-primary" />
-            <h1 className="text-3xl font-bold" data-testid="text-security-title">Privacy & Security</h1>
-          </div>
-          <p className="text-muted-foreground text-lg">
-            How we protect your data and keep your political intelligence secure.
+      <PageShell>
+        <PageHeader
+          variant="band"
+          icon="security"
+          eyebrow="Security & Privacy"
+          title="How we protect your firm's work"
+          description="What keeps your clients, notes and answers safe, which services handle them, and what we haven't built yet. Plain language, and true today."
+          stats={AT_A_GLANCE.map((label, i) => ({ label, tone: i === 0 ? ("primary" as const) : undefined }))}
+        />
+
+        <p className="-mt-2 mb-8 text-sm text-muted-foreground" data-testid="text-updated">
+          Last updated {UPDATED}
+        </p>
+
+        <div className="space-y-10">
+          <section>
+            <SectionHeader
+              title="How it's protected"
+              description="The safeguards every firm gets, with nothing to switch on."
+            />
+            <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+              {PROTECTIONS.map((p) => (
+                <Tile key={p.title} icon={p.icon} title={p.title}>
+                  {p.body}
+                </Tile>
+              ))}
+            </div>
+          </section>
+
+          <section>
+            <SectionHeader
+              title="Services that handle your firm's information"
+              description="Each one gets only what it needs for its job."
+            />
+            <ProviderList />
+            <div className="mt-3 grid gap-3 lg:grid-cols-2">
+              <PublicSourcesNote />
+              <div className="flex items-start gap-3 rounded-xl border border-dashed p-4 text-sm text-muted-foreground sm:p-5">
+                <Linkedin className="mt-0.5 h-4 w-4 shrink-0" />
+                <p>
+                  If you sign in with LinkedIn, LinkedIn sends us your name, email address and photo. We never see your
+                  LinkedIn password, read your connections or post for you.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <section className="grid gap-6 lg:grid-cols-2">
+            <div>
+              <SectionHeader title="Certifications, honestly" />
+              <div className="flex items-start gap-3 rounded-xl border bg-card p-4 shadow-sm sm:p-5">
+                <IconTile icon={BadgeCheck} />
+                <div className="min-w-0 space-y-2 text-sm text-muted-foreground">
+                  <p>
+                    The services that run the app and hold its data, Render and Supabase, each publish SOC 2 Type II
+                    reports for their platforms.
+                  </p>
+                  <p>
+                    GovernmentAffairs.io hasn't been through its own SOC 2 audit yet. If your firm needs a security
+                    questionnaire filled in, email us and we'll answer it.
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div>
+              <SectionHeader title="On our list" description="Protections we're adding next." />
+              <div className="grid gap-3">
+                {ON_OUR_LIST.map((p) => (
+                  <Tile key={p.title} icon={p.icon} title={p.title} muted>
+                    {p.body}
+                  </Tile>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          <section className="ga-band dark relative overflow-clip rounded-xl px-5 py-6 sm:px-7">
+            <div
+              aria-hidden
+              className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-[#078ACB]/25 blur-3xl"
+            />
+            <div className="relative flex flex-wrap items-center justify-between gap-4">
+              <div className="flex min-w-0 items-start gap-3">
+                <Mail className="mt-1 h-5 w-5 shrink-0 text-[#6CC3EE]" />
+                <div>
+                  <p className="text-lg font-semibold text-white">Questions about security or your data?</p>
+                  <p className="text-sm text-white/75">
+                    Email{" "}
+                    <a href={`mailto:${SUPPORT_EMAIL}`} className="font-semibold text-white underline-offset-2 hover:underline">
+                      {SUPPORT_EMAIL}
+                    </a>
+                    . See also our{" "}
+                    <Link href="/privacy" className="font-semibold text-white underline-offset-2 hover:underline">
+                      Privacy Policy
+                    </Link>{" "}
+                    and{" "}
+                    <Link href="/terms" className="font-semibold text-white underline-offset-2 hover:underline">
+                      Terms
+                    </Link>
+                    .
+                  </p>
+                </div>
+              </div>
+              <Button asChild className="bg-white text-[#14253D] hover:bg-white/90">
+                <a href={`mailto:${SUPPORT_EMAIL}`} data-testid="button-email-us">
+                  Email us
+                  <ArrowRight className="ml-1.5 h-4 w-4" />
+                </a>
+              </Button>
+            </div>
+          </section>
+
+          <p className="flex items-center gap-2 pb-4 text-xs text-muted-foreground">
+            <Globe className="h-3.5 w-3.5" />
+            Find the path to the people who shape policy.
           </p>
-          <p className="text-muted-foreground text-sm mt-2">Last updated: February 19, 2026</p>
         </div>
-
-        <div className="space-y-8">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Server className="w-5 h-5" />
-                Infrastructure & Hosting
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              <p className="text-sm text-muted-foreground">
-                Our platform is built on enterprise-grade cloud infrastructure designed for reliability, performance, and security.
-              </p>
-              <div className="grid gap-4">
-                {infrastructure.map((item) => (
-                  <div key={item.title} className="flex gap-3 p-3 border rounded-md" data-testid={`section-${item.title.toLowerCase().replace(/\s+/g, "-")}`}>
-                    <item.icon className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-medium text-sm">{item.title}</p>
-                      <p className="text-sm text-muted-foreground mt-1">{item.description}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Lock className="w-5 h-5" />
-                Encryption
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              <p className="text-sm text-muted-foreground">
-                Your data is encrypted both at rest and in transit using industry-leading standards.
-              </p>
-              <div className="grid gap-4">
-                {encryption.map((item) => (
-                  <div key={item.title} className="flex gap-3 p-3 border rounded-md">
-                    <item.icon className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-medium text-sm">{item.title}</p>
-                      <p className="text-sm text-muted-foreground mt-1">{item.description}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Users className="w-5 h-5" />
-                Access Controls
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              <p className="text-sm text-muted-foreground">
-                Multiple layers of access control ensure only authorized users can reach your data.
-              </p>
-              <div className="grid gap-4">
-                {accessControls.map((item) => (
-                  <div key={item.title} className="flex gap-3 p-3 border rounded-md">
-                    <item.icon className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-medium text-sm">{item.title}</p>
-                      <p className="text-sm text-muted-foreground mt-1">{item.description}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <FileCheck className="w-5 h-5" />
-                Compliance & Standards
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              <div className="flex flex-wrap gap-2 mb-4">
-                <Badge variant="secondary">SOC 2 Type II</Badge>
-                <Badge variant="secondary">AES-256</Badge>
-                <Badge variant="secondary">TLS 1.2+</Badge>
-                <Badge variant="secondary">Google Cloud</Badge>
-              </div>
-              <div className="grid gap-4">
-                {compliance.map((item) => (
-                  <div key={item.title} className="p-3 border rounded-md">
-                    <p className="font-medium text-sm">{item.title}</p>
-                    <p className="text-sm text-muted-foreground mt-1">{item.description}</p>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Database className="w-5 h-5" />
-                Data Handling & Recovery
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              <p className="text-sm text-muted-foreground">
-                Robust data handling practices ensure your information is always safe and recoverable.
-              </p>
-              <div className="grid gap-4">
-                {dataHandling.map((item) => (
-                  <div key={item.title} className="flex gap-3 p-3 border rounded-md">
-                    <item.icon className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-medium text-sm">{item.title}</p>
-                      <p className="text-sm text-muted-foreground mt-1">{item.description}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <ExternalLink className="w-5 h-5" />
-                Third-Party Data Processors
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              <p className="text-sm text-muted-foreground">
-                Our platform integrates with the following third-party services to provide its features. When you use these features, certain data (such as search queries, names, or URLs) is transmitted to these providers. Each provider has their own privacy policy governing how they handle that data.
-              </p>
-              <div className="grid gap-4">
-                {thirdPartyProcessors.map((processor) => (
-                  <div key={processor.name} className="p-3 border rounded-md" data-testid={`processor-${processor.name.toLowerCase().replace(/[\s()]/g, "-")}`}>
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <p className="font-medium text-sm">{processor.name}</p>
-                      <a
-                        href={processor.privacyUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs text-primary hover:underline flex items-center gap-1"
-                        data-testid={`link-privacy-${processor.name.toLowerCase().replace(/[\s()]/g, "-")}`}
-                      >
-                        {processor.privacyLabel}
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </div>
-                    <p className="text-sm text-muted-foreground mt-1">{processor.purpose}</p>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Technology Stack</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid md:grid-cols-2 gap-4 text-sm">
-                <div className="space-y-3">
-                  <div>
-                    <p className="font-medium">Application Framework</p>
-                    <p className="text-muted-foreground">React + TypeScript (frontend), Express.js + TypeScript (backend)</p>
-                  </div>
-                  <div>
-                    <p className="font-medium">Database</p>
-                    <p className="text-muted-foreground">PostgreSQL (Neon-backed) via Google Cloud SQL with Drizzle ORM</p>
-                  </div>
-                  <div>
-                    <p className="font-medium">Authentication</p>
-                    <p className="text-muted-foreground">Session-based with bcrypt password hashing, secure HTTP-only cookies</p>
-                  </div>
-                </div>
-                <div className="space-y-3">
-                  <div>
-                    <p className="font-medium">Hosting</p>
-                    <p className="text-muted-foreground">Replit Deployments on Google Cloud Platform (US data centers)</p>
-                  </div>
-                  <div>
-                    <p className="font-medium">Email</p>
-                    <p className="text-muted-foreground">Resend (transactional email with TLS encryption)</p>
-                  </div>
-                  <div>
-                    <p className="font-medium">AI (SI) Services</p>
-                    <p className="text-muted-foreground">OpenAI and Perplexity APIs with encrypted API key storage</p>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <div className="text-center py-6 text-sm text-muted-foreground">
-            <p>
-              Questions about our security practices? Contact us at{" "}
-              <a href="mailto:security@governmentaffairs.io" className="text-primary hover:underline">
-                security@governmentaffairs.io
-              </a>
-            </p>
-          </div>
-        </div>
-      </div>
+      </PageShell>
     </div>
   );
 }

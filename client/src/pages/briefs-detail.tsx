@@ -21,7 +21,24 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
-  ArrowLeft, Copy, Check, Lock, Share2, ExternalLink, RefreshCw,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  ArrowLeft, Copy, Check, Lock, Share2, ExternalLink, RefreshCw, ChevronDown, Link2, Link2Off,
   Edit3, Clock, CheckCircle, XCircle, FileText, Eye, Plus, Trash2, AlertCircle, Loader2, Layers,
 } from "lucide-react";
 import { friendlyError } from "@/lib/api-errors";
@@ -247,6 +264,7 @@ export default function BriefDetail() {
   const { toast } = useToast();
   const [editOpen, setEditOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [confirmLinkOff, setConfirmLinkOff] = useState(false);
 
   const { data: brief, isLoading } = useQuery<BriefWithSources>({
     queryKey: [`/api/briefs/${id}`],
@@ -278,6 +296,23 @@ export default function BriefDetail() {
       navigate(`/cards/${card.id}`);
     },
     onError: (err: Error) => toast({ title: "Couldn't make the card", description: friendlyError(err), variant: "destructive" }),
+  });
+
+  // Switch the private link off (it stops working at once) or back on (a new link).
+  const linkMutation = useMutation({
+    mutationFn: async (on: boolean) =>
+      (await apiRequest("POST", `/api/briefs/${id}/link`, { on })).json() as Promise<{ linkOn: boolean }>,
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: [`/api/briefs/${id}`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/security/overview"] });
+      setConfirmLinkOff(false);
+      toast(
+        res.linkOn
+          ? { title: "New link is on", description: "The old link stays off. Use Share link to copy the new one." }
+          : { title: "Link switched off", description: "Anyone who has it can no longer open this page." },
+      );
+    },
+    onError: (err: Error) => toast({ title: "Couldn't change the link", description: friendlyError(err), variant: "destructive" }),
   });
 
   const copyShareLink = () => {
@@ -365,13 +400,38 @@ export default function BriefDetail() {
                 {makeCard.isPending ? "Making card…" : "Make a card"}
               </Button>
             )}
-            {brief.status === "ready" && (
-              <Button variant="outline" size="sm" onClick={copyShareLink}>
-                {copied ? (
-                  <><Check className="h-4 w-4 mr-1.5" />Copied</>
-                ) : (
-                  <><Copy className="h-4 w-4 mr-1.5" />Share link</>
-                )}
+            {brief.status === "ready" && !brief.linkDisabledAt && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm" data-testid="button-share-link">
+                    {copied ? <Check className="h-4 w-4 mr-1.5" /> : <Share2 className="h-4 w-4 mr-1.5" />}
+                    {copied ? "Copied" : "Share link"}
+                    <ChevronDown className="h-3.5 w-3.5 ml-1 opacity-70" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuItem onSelect={copyShareLink}>
+                    <Copy className="h-4 w-4 mr-2" />
+                    Copy link
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => setConfirmLinkOff(true)} data-testid="menu-link-off">
+                    <Link2Off className="h-4 w-4 mr-2" />
+                    Switch off link
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            {brief.status === "ready" && brief.linkDisabledAt && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => linkMutation.mutate(true)}
+                disabled={linkMutation.isPending}
+                data-testid="button-link-on"
+              >
+                {linkMutation.isPending ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <Link2 className="h-4 w-4 mr-1.5" />}
+                Turn on a new link
               </Button>
             )}
             <Button
@@ -394,8 +454,39 @@ export default function BriefDetail() {
               <><Share2 className="h-3 w-3 mr-1" />Shareable</>
             )}
           </Badge>
+          {brief.linkDisabledAt && (
+            <Badge variant="outline" className="text-xs shadow-none text-muted-foreground" data-testid="badge-link-off">
+              <Link2Off className="h-3 w-3 mr-1" />Link off
+            </Badge>
+          )}
         </div>
       </PageHeader>
+
+      <AlertDialog open={confirmLinkOff} onOpenChange={setConfirmLinkOff}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Switch off this link?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Anyone you sent it to won't be able to open this page anymore. You can turn on a new link later, but
+              this one won't work again.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it on</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                linkMutation.mutate(false);
+              }}
+              disabled={linkMutation.isPending}
+              data-testid="button-confirm-link-off"
+            >
+              {linkMutation.isPending && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
+              Switch off link
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Generating state */}
       {isGenerating && <GeneratingSteps sources={brief.sources} />}

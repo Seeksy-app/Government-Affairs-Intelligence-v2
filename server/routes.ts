@@ -3729,7 +3729,9 @@ Format your response as a structured summary with clear sections.`;
       const clientId = await getClientId(req, userId);
       if (!clientId) return res.status(403).json({ message: "Not assigned to a client" });
 
-      const parsed = insertClientPortalSchema.safeParse({ ...req.body, clientId });
+      // New portals always start switched off: a live portal is a public page
+      // that names the client, so going live is a separate, deliberate step.
+      const parsed = insertClientPortalSchema.safeParse({ ...req.body, clientId, isActive: false });
       if (!parsed.success) {
         return res.status(400).json({ message: parsed.error.errors[0]?.message || "Invalid request" });
       }
@@ -10224,7 +10226,8 @@ Format your response with clear headers and bullet points. Be specific and data-
              where p.client_id = ${clientId} and p.is_active and c.is_active) as portals_live,
           (select count(*) from topic_cards where client_id = ${clientId}
              and status = 'shared' and revoked_at is null) as cards_shared,
-          (select count(*) from briefs where client_id = ${clientId} and status = 'ready') as answer_links
+          (select count(*) from briefs where client_id = ${clientId} and status = 'ready'
+             and link_disabled_at is null) as answer_links
       `);
       const c = (rows[0] ?? {}) as Record<string, unknown>;
       const n = (k: string) => Number(c[k] ?? 0);
@@ -10742,6 +10745,53 @@ Format your response with clear headers and bullet points. Be specific and data-
     }
   });
 
+  // POST /api/briefs/:id/link — switch the private link off or back on.
+  // Off: /brief/<link> stops working at once. On: a NEW link is issued, so a
+  // link that was switched off never works again.
+  app.post("/api/briefs/:id/link", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = await getClientId(req);
+      if (!clientId) return res.status(403).json({ message: "No client context" });
+      const parsed = z.object({ on: z.boolean() }).safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: "Say whether the link should be on or off." });
+
+      const { db } = await import("./db");
+      const { briefs } = await import("@shared/schema");
+      const { eq, and, isNull, isNotNull } = await import("drizzle-orm");
+      const { randomUUID } = await import("crypto");
+
+      const [existing] = await db
+        .select({ id: briefs.id, linkDisabledAt: briefs.linkDisabledAt })
+        .from(briefs)
+        .where(and(eq(briefs.id, String(req.params.id)), eq(briefs.clientId, clientId)))
+        .limit(1);
+      if (!existing) return res.status(404).json({ message: "Brief not found" });
+
+      // Each change applies only from the opposite state, so two clicks at
+      // once can't issue two links (the second would kill the first).
+      const scope = and(eq(briefs.id, existing.id), eq(briefs.clientId, clientId));
+      const cols = { publicUuid: briefs.publicUuid, linkDisabledAt: briefs.linkDisabledAt };
+      if (parsed.data.on) {
+        await db
+          .update(briefs)
+          .set({ linkDisabledAt: null, publicUuid: randomUUID(), updatedAt: new Date() })
+          .where(and(scope, isNotNull(briefs.linkDisabledAt)));
+      } else {
+        await db
+          .update(briefs)
+          .set({ linkDisabledAt: new Date(), updatedAt: new Date() })
+          .where(and(scope, isNull(briefs.linkDisabledAt)));
+      }
+      const [row] = await db.select(cols).from(briefs).where(scope).limit(1);
+      if (!row) return res.status(404).json({ message: "Brief not found" });
+
+      res.json({ linkOn: !row.linkDisabledAt, publicUuid: row.publicUuid, linkDisabledAt: row.linkDisabledAt });
+    } catch (err: any) {
+      console.error("POST /api/briefs/:id/link error:", err?.message);
+      res.status(500).json({ message: "Couldn't change the link. Try again in a moment." });
+    }
+  });
+
   // PATCH /api/briefs/:id — update metadata and/or replace sources
   app.patch("/api/briefs/:id", isAuthenticated, async (req, res) => {
     try {
@@ -10896,6 +10946,9 @@ Format your response with clear headers and bullet points. Be specific and data-
         .where(eq(briefs.publicUuid, req.params.publicUuid))
         .limit(1);
 
+      if (brief?.linkDisabledAt) {
+        return res.status(410).json({ message: "This link has been switched off." });
+      }
       if (!brief || brief.status !== "ready") {
         return res.status(404).json({ message: "Brief not found or not ready" });
       }
@@ -10908,7 +10961,7 @@ Format your response with clear headers and bullet points. Be specific and data-
 
       // Strip internal fields before returning. clientContext is the firm's
       // private note about its client (the public page never shows it).
-      const { clientId, createdByUserId, generationError, clientContext, ...publicBrief } = brief as any;
+      const { clientId, createdByUserId, generationError, clientContext, linkDisabledAt, ...publicBrief } = brief as any;
 
       res.json({ ...publicBrief, sources });
     } catch (err: any) {
@@ -10929,12 +10982,13 @@ Format your response with clear headers and bullet points. Be specific and data-
       const { eq } = await import("drizzle-orm");
 
       const [brief] = await db
-        .select({ id: briefs.id })
+        .select({ id: briefs.id, linkDisabledAt: briefs.linkDisabledAt })
         .from(briefs)
         .where(eq(briefs.publicUuid, req.params.publicUuid))
         .limit(1);
 
       if (!brief) return res.status(404).json({ message: "Brief not found" });
+      if (brief.linkDisabledAt) return res.status(410).json({ message: "This link has been switched off." });
 
       await db.insert(briefViews).values({
         briefId: brief.id,
