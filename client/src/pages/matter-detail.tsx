@@ -1,675 +1,889 @@
-import { useState, useRef, useEffect } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
-import { useParams, Link } from "wouter";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, useParams } from "wouter";
+import { format, formatDistanceToNow } from "date-fns";
 import {
   ArrowLeft,
-  Plus,
-  Link as LinkIcon,
-  FileText,
-  Trash2,
-  Send,
-  Loader2,
-  MessageCircle,
-  Globe,
-  Youtube,
-  File,
-  Search,
-  User,
   Building,
   Building2,
-  Bot,
+  ExternalLink,
+  File,
+  FileSearch,
+  FileText,
+  Globe,
+  Link as LinkIcon,
+  Loader2,
+  MessageCircle,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Trash2,
+  User,
+  Youtube,
 } from "lucide-react";
-import { Skeleton } from "@/components/ui/skeleton";
-import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
+import { PageHeader, PageShell, SectionHeader, type HeaderStat } from "@/components/page-header";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import type { Matter, ResearchDocument, ResearchConversation, ResearchMessage } from "@shared/schema";
+import { friendlyError } from "@/lib/api-errors";
+import type { Matter, ResearchConversation, ResearchDocument, ResearchMessage } from "@shared/schema";
 
-function getDocTypeIcon(type: string) {
-  switch (type) {
-    case "youtube":
-      return <Youtube className="h-4 w-4 text-muted-foreground" />;
-    case "url":
-      return <Globe className="h-4 w-4 text-muted-foreground" />;
-    case "pdf":
-    case "docx":
-      return <File className="h-4 w-4 text-muted-foreground" />;
-    case "agent":
-    case "extract":
-      return <Search className="h-4 w-4 text-primary" />;
-    default:
-      return <FileText className="h-4 w-4" />;
+const DOC_TYPES: Record<string, { label: string; icon: typeof Globe }> = {
+  url: { label: "Web page", icon: Globe },
+  article: { label: "Article", icon: Globe },
+  youtube: { label: "YouTube video", icon: Youtube },
+  pdf: { label: "PDF", icon: File },
+  docx: { label: "Word document", icon: File },
+  agent: { label: "Web research", icon: Search },
+  extract: { label: "Pulled from pages", icon: FileSearch },
+};
+const docType = (t: string) => DOC_TYPES[t] ?? { label: "Document", icon: FileText };
+const host = (u: string | null) => {
+  if (!u) return null;
+  try {
+    return new URL(u).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
   }
-}
+};
+const ago = (d: Date | string | null | undefined) => (d ? formatDistanceToNow(new Date(d), { addSuffix: true }) : null);
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+type ResearchTab = "entity" | "question" | "extract";
 
 export default function MatterDetailPage() {
   const params = useParams();
   const matterId = params.id as string;
   const { toast } = useToast();
 
-  const [isAddUrlOpen, setIsAddUrlOpen] = useState(false);
-  const [isAgentResearchOpen, setIsAgentResearchOpen] = useState(false);
+  const [addLinkOpen, setAddLinkOpen] = useState(false);
   const [url, setUrl] = useState("");
-  const [isExtracting, setIsExtracting] = useState(false);
+  const [researchOpen, setResearchOpen] = useState(false);
+  const [researchTab, setResearchTab] = useState<ResearchTab>("entity");
+  const [entityName, setEntityName] = useState("");
+  const [entityType, setEntityType] = useState<"person" | "organization" | "company">("person");
+  const [question, setQuestion] = useState("");
+  const [extractUrls, setExtractUrls] = useState("");
+  const [extractPrompt, setExtractPrompt] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<ResearchDocument | null>(null);
+
   const [selectedConversation, setSelectedConversation] = useState<string | null>(null);
   const [messageInput, setMessageInput] = useState("");
   const [streamingResponse, setStreamingResponse] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const [entityName, setEntityName] = useState("");
-  const [entityType, setEntityType] = useState<"person" | "organization" | "company">("person");
-  const [agentPrompt, setAgentPrompt] = useState("");
-  const [extractUrls, setExtractUrls] = useState("");
-  const [extractPrompt, setExtractPrompt] = useState("");
-  const [isResearching, setIsResearching] = useState(false);
+  const matterQuery = useQuery<Matter>({ queryKey: ["/api/matters", matterId] });
+  const { data: matter } = matterQuery;
+  const notFound = matterQuery.isError && /^(404|403)\b/.test(matterQuery.error?.message ?? "");
 
-  const { data: matter } = useQuery<Matter>({
-    queryKey: ["/api/matters", matterId],
-  });
-
-  const { data: documents = [] } = useQuery<ResearchDocument[]>({
+  const docsQuery = useQuery<ResearchDocument[]>({
     queryKey: ["/api/matters", matterId, "documents"],
+    enabled: !!matter,
   });
+  const documents = docsQuery.data ?? [];
 
-  const { data: conversations = [] } = useQuery<ResearchConversation[]>({
+  const convsQuery = useQuery<ResearchConversation[]>({
     queryKey: ["/api/matters", matterId, "conversations"],
+    enabled: !!matter,
   });
+  const conversations = useMemo(
+    () =>
+      [...(convsQuery.data ?? [])].sort(
+        (a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime(),
+      ),
+    [convsQuery.data],
+  );
 
-  const { data: messages = [] } = useQuery<ResearchMessage[]>({
+  // Open the newest conversation by default so the chat isn't a blank panel.
+  useEffect(() => {
+    if (!selectedConversation && conversations.length > 0) setSelectedConversation(conversations[0].id);
+  }, [conversations, selectedConversation]);
+
+  const messagesQuery = useQuery<ResearchMessage[]>({
     queryKey: ["/api/conversations", selectedConversation, "messages"],
     enabled: !!selectedConversation,
   });
+  const messages = messagesQuery.data ?? [];
+
+  const refreshProjectLists = () => {
+    queryClient.invalidateQueries({ queryKey: ["/api/matters", matterId, "documents"] });
+    // The list page shows per-project counts.
+    queryClient.invalidateQueries({ queryKey: ["/api/matters"], exact: true });
+  };
 
   const addDocument = useMutation({
     mutationFn: async (docUrl: string) => {
-      setIsExtracting(true);
       const res = await apiRequest("POST", `/api/matters/${matterId}/documents/url`, { url: docUrl });
-      return res.json();
+      return (await res.json()) as ResearchDocument;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/matters", matterId, "documents"] });
-      setIsAddUrlOpen(false);
+    onSuccess: (doc) => {
+      refreshProjectLists();
+      setAddLinkOpen(false);
       setUrl("");
-      setIsExtracting(false);
-      toast({ title: "Document added successfully" });
+      toast({ title: "Added to the project", description: doc?.title });
     },
-    onError: (error: Error) => {
-      setIsExtracting(false);
-      toast({ title: "Failed to extract content", description: error.message, variant: "destructive" });
+    onError: (err: Error) => {
+      toast({ title: "Couldn't add that link", description: friendlyError(err), variant: "destructive" });
     },
   });
 
   const deleteDocument = useMutation({
     mutationFn: (id: string) => apiRequest("DELETE", `/api/documents/${id}`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/matters", matterId, "documents"] });
-      toast({ title: "Document deleted" });
+    onSuccess: (_res, id) => {
+      queryClient.setQueryData<ResearchDocument[]>(["/api/matters", matterId, "documents"], (old) =>
+        old?.filter((d) => d.id !== id),
+      );
+      refreshProjectLists();
+      setPendingDelete(null);
+      toast({ title: "Document removed" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Couldn't remove the document", description: friendlyError(err), variant: "destructive" });
     },
   });
 
-  const researchEntity = useMutation({
-    mutationFn: async ({ name, type }: { name: string; type: string }) => {
-      setIsResearching(true);
-      const res = await apiRequest("POST", `/api/matters/${matterId}/research/entity`, {
-        entityName: name,
-        entityType: type,
-      });
-      return res.json();
+  const research = useMutation({
+    mutationFn: async (job: { kind: ResearchTab }) => {
+      const path =
+        job.kind === "entity" ? "research/entity" : job.kind === "extract" ? "research/extract" : "research/agent-query";
+      const body =
+        job.kind === "entity"
+          ? { entityName: entityName.trim(), entityType }
+          : job.kind === "extract"
+            ? {
+                urls: extractUrls
+                  .split("\n")
+                  .map((u) => u.trim())
+                  .filter(Boolean),
+                prompt: extractPrompt.trim(),
+              }
+            : { prompt: question.trim() };
+      const res = await apiRequest("POST", `/api/matters/${matterId}/${path}`, body);
+      return (await res.json()) as ResearchDocument;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/matters", matterId, "documents"] });
-      setIsAgentResearchOpen(false);
-      setEntityName("");
-      setIsResearching(false);
-      toast({ title: "Entity research completed" });
+    onSuccess: (doc, job) => {
+      refreshProjectLists();
+      setResearchOpen(false);
+      if (job.kind === "entity") setEntityName("");
+      if (job.kind === "question") setQuestion("");
+      if (job.kind === "extract") {
+        setExtractUrls("");
+        setExtractPrompt("");
+      }
+      toast({ title: "Research saved to the project", description: doc?.title });
     },
-    onError: (error: Error) => {
-      setIsResearching(false);
-      toast({ title: "Research failed", description: error.message, variant: "destructive" });
-    },
-  });
-
-  const runAgentQuery = useMutation({
-    mutationFn: async (prompt: string) => {
-      setIsResearching(true);
-      const res = await apiRequest("POST", `/api/matters/${matterId}/research/agent-query`, { prompt });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/matters", matterId, "documents"] });
-      setIsAgentResearchOpen(false);
-      setAgentPrompt("");
-      setIsResearching(false);
-      toast({ title: "Agent research completed" });
-    },
-    onError: (error: Error) => {
-      setIsResearching(false);
-      toast({ title: "Agent query failed", description: error.message, variant: "destructive" });
-    },
-  });
-
-  const extractStructuredData = useMutation({
-    mutationFn: async ({ urls, prompt }: { urls: string[]; prompt: string }) => {
-      setIsResearching(true);
-      const res = await apiRequest("POST", `/api/matters/${matterId}/research/extract`, { urls, prompt });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/matters", matterId, "documents"] });
-      setIsAgentResearchOpen(false);
-      setExtractUrls("");
-      setExtractPrompt("");
-      setIsResearching(false);
-      toast({ title: "Data extraction completed" });
-    },
-    onError: (error: Error) => {
-      setIsResearching(false);
-      toast({ title: "Extraction failed", description: error.message, variant: "destructive" });
+    onError: (err: Error) => {
+      toast({ title: "The research didn't finish", description: friendlyError(err), variant: "destructive" });
     },
   });
 
   const createConversation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", `/api/matters/${matterId}/conversations`, {
-        title: `Research Session ${new Date().toLocaleDateString()}`,
+        title: `Conversation, ${format(new Date(), "MMM d, h:mm a")}`,
       });
-      return res.json();
+      return (await res.json()) as ResearchConversation;
     },
-    onSuccess: (data) => {
+    onSuccess: (conv) => {
       queryClient.invalidateQueries({ queryKey: ["/api/matters", matterId, "conversations"] });
-      setSelectedConversation(data.id);
+      queryClient.invalidateQueries({ queryKey: ["/api/matters"], exact: true });
+      setSelectedConversation(conv.id);
+    },
+    onError: (err: Error) => {
+      toast({ title: "Couldn't start a conversation", description: friendlyError(err), variant: "destructive" });
     },
   });
 
   const sendMessage = async () => {
-    if (!messageInput.trim() || !selectedConversation || isStreaming) return;
+    const asked = messageInput.trim();
+    const convId = selectedConversation;
+    if (!asked || !convId || isStreaming) return;
 
-    const question = messageInput;
     setMessageInput("");
     setIsStreaming(true);
     setStreamingResponse("");
+    setPendingQuestion(asked);
+    const refreshMessages = () =>
+      queryClient.invalidateQueries({ queryKey: ["/api/conversations", convId, "messages"] });
 
+    let failed: string | null = null;
     try {
-      const response = await fetch(`/api/conversations/${selectedConversation}/chat`, {
+      const response = await fetch(`/api/conversations/${convId}/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({ question: asked }),
       });
-
-      if (!response.ok) {
-        const errorData = await response.text();
-        console.error("Chat API error:", response.status, errorData);
-        throw new Error(`Chat failed: ${response.status}`);
+      if (!response.ok || !response.body) {
+        const text = await response.text().catch(() => "");
+        let message = "We couldn't get an answer just now. Try again in a moment.";
+        try {
+          const parsed = JSON.parse(text);
+          if (typeof parsed?.message === "string" && response.status < 500) message = parsed.message;
+        } catch {
+          // keep the plain message
+        }
+        throw new Error(message);
       }
 
-      const reader = response.body?.getReader();
+      // Server-sent events: chunks can split a line, so buffer until "\n".
+      const reader = response.body.getReader();
       const decoder = new TextDecoder();
-
-      if (reader) {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          const text = decoder.decode(value);
-          const lines = text.split("\n");
-
-          for (const line of lines) {
-            if (line.startsWith("data: ")) {
-              try {
-                const data = JSON.parse(line.slice(6));
-                if (data.content) {
-                  setStreamingResponse((prev) => prev + data.content);
-                }
-                if (data.done) {
-                  setStreamingResponse("");
-                  queryClient.invalidateQueries({
-                    queryKey: ["/api/conversations", selectedConversation, "messages"],
-                  });
-                }
-              } catch {}
-            }
-          }
+      let buffer = "";
+      const handleLine = (line: string) => {
+        if (!line.startsWith("data: ")) return;
+        let data: { content?: string; done?: boolean; error?: string };
+        try {
+          data = JSON.parse(line.slice(6));
+        } catch {
+          return;
+        }
+        if (data.content) setStreamingResponse((prev) => prev + data.content);
+        if (data.error) failed = data.error;
+      };
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let nl = buffer.indexOf("\n");
+        while (nl !== -1) {
+          handleLine(buffer.slice(0, nl).replace(/\r$/, ""));
+          buffer = buffer.slice(nl + 1);
+          nl = buffer.indexOf("\n");
         }
       }
-    } catch (error) {
-      toast({ title: "Failed to send message", variant: "destructive" });
+      buffer += decoder.decode();
+      if (buffer) handleLine(buffer);
+    } catch (err) {
+      failed = err instanceof Error ? err.message : "We couldn't get an answer just now.";
     } finally {
+      // The server saved the question (and the answer, if it finished).
+      await refreshMessages();
+      setStreamingResponse("");
+      setPendingQuestion(null);
       setIsStreaming(false);
+    }
+    if (failed) {
+      toast({ title: "The answer didn't finish", description: failed, variant: "destructive" });
+      setMessageInput((cur) => cur || asked);
     }
   };
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, streamingResponse]);
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages.length, streamingResponse, pendingQuestion]);
 
-  if (!matter) {
+  if (notFound) {
     return (
-      <div className="px-4 py-6 sm:px-6 lg:px-8">
-        <div className="space-y-2">
-          <Skeleton className="h-4 w-28" />
-          <Skeleton className="h-3 w-24" />
-          <Skeleton className="h-7 w-64 max-w-full" />
+      <PageShell>
+        <div className="mx-auto flex max-w-lg flex-col items-center rounded-xl border bg-card px-6 py-12 text-center shadow-sm" data-testid="matter-not-found">
+          <FileSearch className="h-10 w-10 text-muted-foreground" />
+          <h1 className="mt-4 text-lg font-bold tracking-tight text-foreground">This project isn't here</h1>
+          <p className="mt-1 text-sm text-muted-foreground">It may have been deleted, or the link belongs to another firm.</p>
+          <Button asChild className="mt-5">
+            <Link href="/matters">See all projects</Link>
+          </Button>
         </div>
-        <Skeleton className="mt-6 h-64 w-full rounded-lg" />
-      </div>
+      </PageShell>
     );
   }
 
-  return (
-    <div className="flex h-full min-w-0 flex-col">
-      <div className="border-b px-4 pb-5 pt-4 sm:px-6 lg:px-8">
-        <Link href="/matters">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="-ml-2 mb-2 h-8 px-2 text-muted-foreground hover:text-foreground"
-            data-testid="button-back-to-matters"
-          >
-            <ArrowLeft className="mr-1.5 h-4 w-4" />
-            All projects
+  if (matterQuery.isError && !matter) {
+    return (
+      <PageShell>
+        <div className="mx-auto flex max-w-lg flex-col items-center rounded-xl border bg-card px-6 py-12 text-center shadow-sm" role="alert">
+          <p className="text-base font-semibold text-foreground">We couldn't load this project</p>
+          <p className="mt-1 text-sm text-muted-foreground">This is usually a brief hiccup on our side. Try again in a moment.</p>
+          <Button variant="outline" className="mt-4" onClick={() => matterQuery.refetch()} disabled={matterQuery.isFetching}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${matterQuery.isFetching ? "animate-spin" : ""}`} />
+            Try again
           </Button>
+        </div>
+      </PageShell>
+    );
+  }
+
+  const lastActivity = [
+    matter?.updatedAt,
+    documents[0]?.createdAt,
+    conversations[0]?.createdAt,
+    messages[messages.length - 1]?.createdAt,
+  ]
+    .filter(Boolean)
+    .map((d) => new Date(d as Date | string))
+    .sort((a, b) => b.getTime() - a.getTime())[0];
+
+  const stats = (
+    [
+      docsQuery.data ? { label: plural(documents.length, "document"), tone: "primary", testId: "stat-documents" } : null,
+      convsQuery.data ? { label: plural(conversations.length, "conversation"), testId: "stat-conversations" } : null,
+      matter && lastActivity ? { label: `Active ${ago(lastActivity)}`, testId: "stat-active" } : null,
+    ] as (HeaderStat | null)[]
+  ).filter((x): x is HeaderStat => x !== null);
+
+  const currentConv = conversations.find((c) => c.id === selectedConversation);
+  const canResearch =
+    researchTab === "entity"
+      ? !!entityName.trim()
+      : researchTab === "question"
+        ? !!question.trim()
+        : !!extractUrls.trim() && !!extractPrompt.trim();
+
+  return (
+    <PageShell>
+      <Button
+        asChild
+        variant="ghost"
+        size="sm"
+        className="-ml-2 mb-2 h-8 px-2 text-muted-foreground hover:text-foreground"
+      >
+        <Link href="/matters" data-testid="button-back-to-matters">
+          <ArrowLeft className="mr-1.5 h-4 w-4" />
+          All projects
         </Link>
-        <PageHeader
-          eyebrow="Research Projects"
-          title={<span className="break-words">{matter.name}</span>}
-          description={matter.description || undefined}
-          className="mb-0"
-        />
-      </div>
+      </Button>
 
-    <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-      <div className="flex w-full flex-col border-b md:w-80 md:shrink-0 md:border-b-0 md:border-r">
-        <div className="p-4 border-b">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-semibold">Documents</h3>
-            <div className="flex gap-1">
-              <Dialog open={isAgentResearchOpen} onOpenChange={setIsAgentResearchOpen}>
-                <DialogTrigger asChild>
-                  <Button size="icon" variant="ghost" title="Web research" aria-label="Web research" data-testid="button-agent-research">
-                    <Bot className="h-4 w-4" />
-                  </Button>
-                </DialogTrigger>
-                <DialogContent className="max-w-lg">
-                  <DialogHeader>
-                    <DialogTitle>Web research</DialogTitle>
-                  </DialogHeader>
-                  <Tabs defaultValue="entity" className="w-full">
-                    <TabsList className="grid w-full grid-cols-3">
-                      <TabsTrigger value="entity">Research Entity</TabsTrigger>
-                      <TabsTrigger value="extract">Extract Data</TabsTrigger>
-                      <TabsTrigger value="custom">Custom Query</TabsTrigger>
-                    </TabsList>
-                    <TabsContent value="entity" className="space-y-4 mt-4">
-                      <p className="text-sm text-muted-foreground">
-                        Research a person, organization, or company across the web and gather the key details.
-                      </p>
-                      <div className="space-y-2">
-                        <Label htmlFor="entityName">Entity Name</Label>
-                        <Input
-                          id="entityName"
-                          data-testid="input-entity-name"
-                          placeholder="e.g., John Smith, AIPAC, Amazon"
-                          value={entityName}
-                          onChange={(e) => setEntityName(e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="entityType">Entity Type</Label>
-                        <Select value={entityType} onValueChange={(v) => setEntityType(v as typeof entityType)}>
-                          <SelectTrigger data-testid="select-entity-type">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="person">
-                              <span className="flex items-center gap-2">
-                                <User className="h-4 w-4" /> Person (Staffer, Lobbyist, Official)
-                              </span>
-                            </SelectItem>
-                            <SelectItem value="organization">
-                              <span className="flex items-center gap-2">
-                                <Building className="h-4 w-4" /> Organization (PAC, Advocacy Group)
-                              </span>
-                            </SelectItem>
-                            <SelectItem value="company">
-                              <span className="flex items-center gap-2">
-                                <Building2 className="h-4 w-4" /> Company (Corp, Business)
-                              </span>
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <Button
-                        className="w-full"
-                        disabled={isResearching || !entityName}
-                        onClick={() => researchEntity.mutate({ name: entityName, type: entityType })}
-                        data-testid="button-submit-entity-research"
-                      >
-                        {isResearching ? (
-                          <>
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            Researching...
-                          </>
-                        ) : (
-                          <>
-                            <Search className="mr-2 h-4 w-4" />
-                            Research Entity
-                          </>
-                        )}
-                      </Button>
-                    </TabsContent>
-                    <TabsContent value="custom" className="space-y-4 mt-4">
-                      <p className="text-sm text-muted-foreground">
-                        Ask any research question and gather the answer from the web.
-                      </p>
-                      <div className="space-y-2">
-                        <Label htmlFor="agentPrompt">Research Query</Label>
-                        <Textarea
-                          id="agentPrompt"
-                          data-testid="input-agent-prompt"
-                          placeholder="e.g., Find all lobbying activity by tech companies on AI regulation in 2025"
-                          value={agentPrompt}
-                          onChange={(e) => setAgentPrompt(e.target.value)}
-                          rows={3}
-                        />
-                      </div>
-                      <Button
-                        className="w-full"
-                        disabled={isResearching || !agentPrompt}
-                        onClick={() => runAgentQuery.mutate(agentPrompt)}
-                        data-testid="button-submit-agent-query"
-                      >
-                        {isResearching ? (
-                          <>
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            Running Query...
-                          </>
-                        ) : (
-                          <>
-                            <Bot className="mr-2 h-4 w-4" />
-                            Run Agent Query
-                          </>
-                        )}
-                      </Button>
-                    </TabsContent>
-                    <TabsContent value="extract" className="space-y-4 mt-4">
-                      <p className="text-sm text-muted-foreground">
-                        Pull structured details out of specific pages.
-                      </p>
-                      <div className="space-y-2">
-                        <Label htmlFor="extractUrls">URLs (one per line)</Label>
-                        <Textarea
-                          id="extractUrls"
-                          data-testid="input-extract-urls"
-                          placeholder="https://example.com/page1&#10;https://example.com/page2"
-                          value={extractUrls}
-                          onChange={(e) => setExtractUrls(e.target.value)}
-                          rows={3}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="extractPrompt">What to extract</Label>
-                        <Textarea
-                          id="extractPrompt"
-                          data-testid="input-extract-prompt"
-                          placeholder="e.g., Extract all board members, their titles, and affiliations"
-                          value={extractPrompt}
-                          onChange={(e) => setExtractPrompt(e.target.value)}
-                          rows={2}
-                        />
-                      </div>
-                      <Button
-                        className="w-full"
-                        disabled={isResearching || !extractUrls || !extractPrompt}
-                        onClick={() => {
-                          const urls = extractUrls.split("\n").map(u => u.trim()).filter(u => u);
-                          extractStructuredData.mutate({ urls, prompt: extractPrompt });
-                        }}
-                        data-testid="button-submit-extract"
-                      >
-                        {isResearching ? (
-                          <>
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            Extracting...
-                          </>
-                        ) : (
-                          <>
-                            <FileText className="mr-2 h-4 w-4" />
-                            Extract Data
-                          </>
-                        )}
-                      </Button>
-                    </TabsContent>
-                  </Tabs>
-                </DialogContent>
-              </Dialog>
-              <Dialog open={isAddUrlOpen} onOpenChange={setIsAddUrlOpen}>
-                <DialogTrigger asChild>
-                  <Button size="icon" variant="ghost" title="Add a link" aria-label="Add a link" data-testid="button-add-document">
-                    <Plus className="h-4 w-4" />
-                  </Button>
-                </DialogTrigger>
-                <DialogContent>
-                  <DialogHeader>
-                    <DialogTitle>Add a document</DialogTitle>
-                  </DialogHeader>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      addDocument.mutate(url);
-                    }}
-                    className="space-y-4"
-                  >
-                    <div className="space-y-2">
-                      <Label htmlFor="url">URL (Web page or YouTube video)</Label>
-                      <div className="flex gap-2">
-                        <LinkIcon className="h-4 w-4 mt-3 text-muted-foreground" />
-                        <Input
-                          id="url"
-                          data-testid="input-document-url"
-                          placeholder="https://..."
-                          value={url}
-                          onChange={(e) => setUrl(e.target.value)}
-                          required
-                        />
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        Supports web pages (via Firecrawl) and YouTube videos (transcript extraction)
-                      </p>
-                    </div>
-                    <Button type="submit" className="w-full" disabled={isExtracting} data-testid="button-submit-document">
-                      {isExtracting ? (
-                        <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          Extracting content...
-                        </>
-                      ) : (
-                        "Add document"
-                      )}
-                    </Button>
-                  </form>
-                </DialogContent>
-              </Dialog>
-            </div>
-          </div>
-
-          <ScrollArea className="h-48">
-            {documents.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-4">
-                No documents yet. Add links to build your research.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {documents.map((doc) => (
-                  <div
-                    key={doc.id}
-                    className="flex items-center justify-between gap-2 rounded-md bg-muted/50 p-2 hover-elevate"
-                    data-testid={`doc-item-${doc.id}`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      {getDocTypeIcon(doc.type)}
-                      <span className="text-sm truncate" title={doc.title}>
-                        {doc.title}
-                      </span>
-                    </div>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="h-6 w-6 shrink-0 text-muted-foreground hover:text-destructive"
-                      onClick={() => deleteDocument.mutate(doc.id)}
-                      aria-label="Remove document"
-                      data-testid={`button-delete-doc-${doc.id}`}
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </ScrollArea>
-        </div>
-
-        <div className="p-4 flex-1 overflow-hidden flex flex-col">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-semibold">Conversations</h3>
-            <Button
-              size="icon"
-              variant="ghost"
-              title="New conversation"
-              aria-label="New conversation"
-              onClick={() => createConversation.mutate()}
-              data-testid="button-new-conversation"
-            >
-              <Plus className="h-4 w-4" />
-            </Button>
-          </div>
-
-          <ScrollArea className="flex-1">
-            {conversations.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-4">
-                Start a new conversation to ask questions about your research.
-              </p>
-            ) : (
-              <div className="space-y-1">
-                {conversations.map((conv) => (
-                  <Button
-                    key={conv.id}
-                    variant={selectedConversation === conv.id ? "secondary" : "ghost"}
-                    className="w-full justify-start text-left"
-                    onClick={() => setSelectedConversation(conv.id)}
-                    data-testid={`button-conversation-${conv.id}`}
-                  >
-                    <MessageCircle className="mr-2 h-4 w-4" />
-                    <span className="truncate">{conv.title}</span>
-                  </Button>
-                ))}
-              </div>
-            )}
-          </ScrollArea>
-        </div>
-      </div>
-
-      <div className="flex min-h-[28rem] min-w-0 flex-1 flex-col md:min-h-0">
-        {!selectedConversation ? (
-          <div className="flex flex-1 items-center justify-center p-6">
-            <div className="flex max-w-sm flex-col items-center text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-                <MessageCircle className="h-5 w-5 text-muted-foreground" />
-              </div>
-              <h3 className="mt-4 text-sm font-semibold">Ask questions across your research</h3>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Add documents, then start a conversation to ask about them.
-              </p>
-              <Button className="mt-4" onClick={() => createConversation.mutate()} data-testid="button-start-conversation">
+      <PageHeader
+        variant="band"
+        icon="research"
+        eyebrow="Research project"
+        title={
+          matter ? (
+            <span className="break-words">{matter.name}</span>
+          ) : (
+            <span aria-label="Loading project" className="inline-block h-8 w-72 max-w-full animate-pulse rounded-md bg-white/15 align-middle" />
+          )
+        }
+        description={
+          matter?.description ||
+          (matter ? undefined : <span className="inline-block h-4 w-96 max-w-full animate-pulse rounded bg-white/10 align-middle" />)
+        }
+        stats={stats}
+        actions={
+          matter && (
+            <>
+              <Button variant="outline" onClick={() => setResearchOpen(true)} data-testid="button-agent-research">
+                <Search className="mr-2 h-4 w-4" />
+                Research on the web
+              </Button>
+              <Button onClick={() => setAddLinkOpen(true)} data-testid="button-add-document">
                 <Plus className="mr-2 h-4 w-4" />
-                Start conversation
+                Add a link
+              </Button>
+            </>
+          )
+        }
+      />
+
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-6">
+          <section className="rounded-xl border bg-card p-4 shadow-sm" aria-labelledby="docs-heading">
+            <SectionHeader
+              title={<span id="docs-heading">Documents</span>}
+              count={docsQuery.data ? documents.length : null}
+              description="What answers in this project draw on."
+            />
+            {docsQuery.isLoading || !matter ? (
+              <ListSkeleton rows={3} />
+            ) : docsQuery.isError ? (
+              <InlineRetry label="We couldn't load the documents." onRetry={() => docsQuery.refetch()} />
+            ) : documents.length === 0 ? (
+              <div className="rounded-lg border border-dashed px-4 py-6 text-center" data-testid="empty-documents">
+                <p className="text-sm font-semibold text-foreground">Nothing saved yet</p>
+                <p className="mt-1 text-sm text-muted-foreground">Add a link to a page or video, or run web research on a person or question.</p>
+                <div className="mt-3 flex flex-wrap justify-center gap-2">
+                  <Button size="sm" onClick={() => setAddLinkOpen(true)}>
+                    <Plus className="mr-1.5 h-3.5 w-3.5" />
+                    Add a link
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setResearchOpen(true)}>
+                    <Search className="mr-1.5 h-3.5 w-3.5" />
+                    Research
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <ul className="-mx-1 max-h-[26rem] space-y-1 overflow-y-auto px-1">
+                {documents.map((doc) => {
+                  const t = docType(doc.type);
+                  const site = host(doc.sourceUrl);
+                  return (
+                    <li
+                      key={doc.id}
+                      className="group flex items-start gap-3 rounded-lg p-2 hover:bg-muted/60"
+                      data-testid={`doc-item-${doc.id}`}
+                    >
+                      <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-md bg-[#078ACB]/10 text-[#078ACB]">
+                        <t.icon className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="line-clamp-2 text-sm font-semibold leading-snug text-foreground" title={doc.title}>
+                          {doc.title}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                          {t.label}
+                          {site && ` · ${site}`}
+                          {doc.createdAt && ` · ${ago(doc.createdAt)}`}
+                        </p>
+                        {doc.summary && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{doc.summary}</p>}
+                      </div>
+                      <div className="flex shrink-0 items-center">
+                        {doc.sourceUrl && /^https?:\/\//i.test(doc.sourceUrl) && (
+                          <Button asChild size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground">
+                            <a href={doc.sourceUrl} target="_blank" rel="noopener noreferrer" aria-label={`Open ${doc.title}`}>
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          </Button>
+                        )}
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                          onClick={() => setPendingDelete(doc)}
+                          aria-label={`Remove ${doc.title}`}
+                          data-testid={`button-delete-doc-${doc.id}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <section className="rounded-xl border bg-card p-4 shadow-sm" aria-labelledby="convs-heading">
+            <SectionHeader
+              title={<span id="convs-heading">Conversations</span>}
+              count={convsQuery.data ? conversations.length : null}
+              actions={
+                matter && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8"
+                    onClick={() => createConversation.mutate()}
+                    disabled={createConversation.isPending}
+                    data-testid="button-new-conversation"
+                  >
+                    {createConversation.isPending ? (
+                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="mr-1.5 h-3.5 w-3.5" />
+                    )}
+                    New
+                  </Button>
+                )
+              }
+            />
+            {convsQuery.isLoading || !matter ? (
+              <ListSkeleton rows={2} />
+            ) : convsQuery.isError ? (
+              <InlineRetry label="We couldn't load the conversations." onRetry={() => convsQuery.refetch()} />
+            ) : conversations.length === 0 ? (
+              <p className="py-2 text-sm text-muted-foreground">No conversations yet. Start one to ask about this project.</p>
+            ) : (
+              <ul className="-mx-1 max-h-72 space-y-1 overflow-y-auto px-1">
+                {conversations.map((conv) => {
+                  const on = conv.id === selectedConversation;
+                  return (
+                    <li key={conv.id}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedConversation(conv.id)}
+                        aria-current={on ? "true" : undefined}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors ${
+                          on
+                            ? "bg-[#078ACB]/10 font-semibold text-foreground ring-1 ring-inset ring-[#078ACB]/30"
+                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                        }`}
+                        data-testid={`button-conversation-${conv.id}`}
+                      >
+                        <MessageCircle className={`h-4 w-4 shrink-0 ${on ? "text-[#078ACB]" : ""}`} />
+                        <span className="min-w-0 flex-1 truncate">{conv.title}</span>
+                        {conv.createdAt && (
+                          <span className="shrink-0 text-xs font-normal text-muted-foreground">
+                            {format(new Date(conv.createdAt), "MMM d")}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </div>
+
+        <section
+          className="flex h-[min(78vh,760px)] min-h-[28rem] min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-sm"
+          aria-label="Ask about this project"
+        >
+          {!matter || convsQuery.isLoading ? (
+            <div className="flex-1 space-y-4 p-5">
+              <Skeleton className="h-5 w-48" />
+              <Skeleton className="ml-auto h-12 w-2/3 rounded-lg" />
+              <Skeleton className="h-24 w-3/4 rounded-lg" />
+            </div>
+          ) : !selectedConversation ? (
+            <div className="flex flex-1 flex-col items-center justify-center p-6 text-center" data-testid="chat-empty">
+              <span className="grid h-14 w-14 place-items-center rounded-2xl bg-[#14253D] text-white shadow-md dark:bg-[#078ACB]">
+                <MessageCircle className="h-6 w-6" />
+              </span>
+              <h2 className="mt-4 text-lg font-bold tracking-tight text-foreground">Ask questions across this project</h2>
+              <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+                {documents.length > 0
+                  ? `Answers draw on the ${plural(documents.length, "document")} saved here, plus Congress.gov when you name a bill.`
+                  : "Save a few links first for the best answers. With nothing saved, we search the web for you."}
+              </p>
+              <Button
+                className="mt-5"
+                onClick={() => createConversation.mutate()}
+                disabled={createConversation.isPending}
+                data-testid="button-start-conversation"
+              >
+                {createConversation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
+                Start a conversation
               </Button>
             </div>
-          </div>
-        ) : (
-          <>
-            <div className="border-b p-4">
-              <h3 className="text-sm font-semibold">
-                {conversations.find((c) => c.id === selectedConversation)?.title || "Conversation"}
-              </h3>
-              <p className="text-sm text-muted-foreground">
-                {documents.length} document{documents.length !== 1 ? "s" : ""} in context
-              </p>
-            </div>
-
-            <ScrollArea className="flex-1 p-4">
-              <div className="space-y-4">
-                {messages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
-                    data-testid={`message-${msg.id}`}
-                  >
-                    <div
-                      className={`max-w-[80%] rounded-lg p-3 ${
-                        msg.role === "user" ? "bg-primary text-primary-foreground" : "bg-muted"
-                      }`}
-                    >
-                      <p className="whitespace-pre-wrap break-words text-sm">{msg.content}</p>
-                    </div>
-                  </div>
-                ))}
-
-                {streamingResponse && (
-                  <div className="flex justify-start">
-                    <div className="max-w-[80%] rounded-lg p-3 bg-muted">
-                      <p className="whitespace-pre-wrap break-words text-sm">{streamingResponse}</p>
-                    </div>
-                  </div>
-                )}
-
-                {isStreaming && !streamingResponse && (
-                  <div className="flex justify-start">
-                    <div className="max-w-[80%] rounded-lg p-3 bg-muted">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    </div>
-                  </div>
-                )}
-
-                <div ref={messagesEndRef} />
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-3 border-b px-5 py-3">
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-bold text-foreground">{currentConv?.title ?? "Conversation"}</h2>
+                  <p className="text-xs text-muted-foreground">
+                    {documents.length > 0
+                      ? `Drawing on ${plural(documents.length, "document")} in this project`
+                      : "No documents saved yet, so answers come from a web search"}
+                  </p>
+                </div>
               </div>
-            </ScrollArea>
 
-            <div className="border-t p-4">
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4" aria-live="polite">
+                {messagesQuery.isLoading ? (
+                  <div className="space-y-4">
+                    <Skeleton className="ml-auto h-10 w-1/2 rounded-lg" />
+                    <Skeleton className="h-20 w-3/4 rounded-lg" />
+                  </div>
+                ) : messagesQuery.isError ? (
+                  <InlineRetry label="We couldn't load this conversation." onRetry={() => messagesQuery.refetch()} />
+                ) : messages.length === 0 && !pendingQuestion ? (
+                  <div className="flex h-full flex-col items-center justify-center text-center">
+                    <p className="text-sm font-semibold text-foreground">Ask anything about this issue</p>
+                    <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+                      For example: "What are the main arguments against this?" or "Who has spoken publicly about it?"
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {messages.map((msg) => (
+                      <Bubble key={msg.id} role={msg.role} content={msg.content} testId={`message-${msg.id}`} />
+                    ))}
+                    {pendingQuestion && <Bubble role="user" content={pendingQuestion} />}
+                    {streamingResponse && <Bubble role="assistant" content={streamingResponse} />}
+                    {isStreaming && !streamingResponse && (
+                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Reading your documents…
+                      </div>
+                    )}
+                    <div ref={messagesEndRef} />
+                  </div>
+                )}
+              </div>
+
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   sendMessage();
                 }}
-                className="flex gap-2"
+                className="flex items-end gap-2 border-t bg-muted/30 p-3"
               >
-                <Input
-                  placeholder="Ask about your research..."
+                <Textarea
+                  placeholder="Ask about this project…"
                   value={messageInput}
                   onChange={(e) => setMessageInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      sendMessage();
+                    }
+                  }}
                   disabled={isStreaming}
+                  rows={1}
+                  className="max-h-40 min-h-[40px] resize-none bg-card"
+                  aria-label="Your question"
                   data-testid="input-chat-message"
                 />
-                <Button type="submit" disabled={isStreaming || !messageInput.trim()} data-testid="button-send-message">
+                <Button
+                  type="submit"
+                  size="icon"
+                  className="h-10 w-10 shrink-0"
+                  disabled={isStreaming || !messageInput.trim()}
+                  aria-label="Send"
+                  data-testid="button-send-message"
+                >
                   {isStreaming ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                 </Button>
               </form>
+            </>
+          )}
+        </section>
+      </div>
+
+      <Dialog open={addLinkOpen} onOpenChange={(o) => !addDocument.isPending && setAddLinkOpen(o)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add a link</DialogTitle>
+            <DialogDescription>
+              Paste a web page or a YouTube video. We save the text (or the video's transcript) and a short summary.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (url.trim() && !addDocument.isPending) addDocument.mutate(url.trim());
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-2">
+              <Label htmlFor="doc-url">Link</Label>
+              <div className="relative">
+                <LinkIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="doc-url"
+                  type="url"
+                  inputMode="url"
+                  className="pl-9"
+                  data-testid="input-document-url"
+                  placeholder="https://"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  required
+                  autoFocus
+                />
+              </div>
             </div>
-          </>
-        )}
+            <Button type="submit" className="w-full" disabled={addDocument.isPending || !url.trim()} data-testid="button-submit-document">
+              {addDocument.isPending ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Reading the page… this can take a minute
+                </>
+              ) : (
+                "Add to project"
+              )}
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={researchOpen} onOpenChange={(o) => !research.isPending && setResearchOpen(o)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Research on the web</DialogTitle>
+            <DialogDescription>The findings are saved to this project as a document you can ask about.</DialogDescription>
+          </DialogHeader>
+          <Tabs value={researchTab} onValueChange={(v) => setResearchTab(v as ResearchTab)} className="w-full">
+            <TabsList className="grid w-full grid-cols-3">
+              <TabsTrigger value="entity" disabled={research.isPending}>
+                Someone
+              </TabsTrigger>
+              <TabsTrigger value="question" disabled={research.isPending}>
+                A question
+              </TabsTrigger>
+              <TabsTrigger value="extract" disabled={research.isPending}>
+                From pages
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="entity" className="mt-4 space-y-4">
+              <p className="text-sm text-muted-foreground">Look up a person, organization or company and gather the key details.</p>
+              <div className="space-y-2">
+                <Label htmlFor="entityName">Name</Label>
+                <Input
+                  id="entityName"
+                  data-testid="input-entity-name"
+                  placeholder="e.g., a staffer, a trade association, a company"
+                  value={entityName}
+                  onChange={(e) => setEntityName(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="entityType">Who is it?</Label>
+                <Select value={entityType} onValueChange={(v) => setEntityType(v as typeof entityType)}>
+                  <SelectTrigger id="entityType" data-testid="select-entity-type">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="person">
+                      <span className="flex items-center gap-2">
+                        <User className="h-4 w-4" /> A person (staffer, official, lobbyist)
+                      </span>
+                    </SelectItem>
+                    <SelectItem value="organization">
+                      <span className="flex items-center gap-2">
+                        <Building className="h-4 w-4" /> An organization (PAC, advocacy group)
+                      </span>
+                    </SelectItem>
+                    <SelectItem value="company">
+                      <span className="flex items-center gap-2">
+                        <Building2 className="h-4 w-4" /> A company
+                      </span>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </TabsContent>
+            <TabsContent value="question" className="mt-4 space-y-4">
+              <p className="text-sm text-muted-foreground">Ask a research question and we'll gather the answer from the web.</p>
+              <div className="space-y-2">
+                <Label htmlFor="agentPrompt">Question</Label>
+                <Textarea
+                  id="agentPrompt"
+                  data-testid="input-agent-prompt"
+                  placeholder="e.g., Which companies lobbied on drug pricing this year, and what did they ask for?"
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  rows={3}
+                />
+              </div>
+            </TabsContent>
+            <TabsContent value="extract" className="mt-4 space-y-4">
+              <p className="text-sm text-muted-foreground">Pull specific details out of pages you already know about.</p>
+              <div className="space-y-2">
+                <Label htmlFor="extractUrls">Links (one per line)</Label>
+                <Textarea
+                  id="extractUrls"
+                  data-testid="input-extract-urls"
+                  placeholder={"https://example.com/board\nhttps://example.com/leadership"}
+                  value={extractUrls}
+                  onChange={(e) => setExtractUrls(e.target.value)}
+                  rows={3}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="extractPrompt">What to pull out</Label>
+                <Textarea
+                  id="extractPrompt"
+                  data-testid="input-extract-prompt"
+                  placeholder="e.g., Every board member, their title and other affiliations"
+                  value={extractPrompt}
+                  onChange={(e) => setExtractPrompt(e.target.value)}
+                  rows={2}
+                />
+              </div>
+            </TabsContent>
+          </Tabs>
+          <Button
+            className="w-full"
+            disabled={research.isPending || !canResearch}
+            onClick={() => research.mutate({ kind: researchTab })}
+            data-testid="button-submit-research"
+          >
+            {research.isPending ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Researching… this can take a minute
+              </>
+            ) : (
+              <>
+                <Search className="mr-2 h-4 w-4" />
+                {researchTab === "entity" ? "Look them up" : researchTab === "question" ? "Research it" : "Pull it out"}
+              </>
+            )}
+          </Button>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={!!pendingDelete} onOpenChange={(o) => !o && !deleteDocument.isPending && setPendingDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove this document?</AlertDialogTitle>
+            <AlertDialogDescription>
+              "{pendingDelete?.title}" will no longer be part of this project's answers. The original page isn't affected.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteDocument.isPending}>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteDocument.isPending}
+              onClick={(e) => {
+                e.preventDefault();
+                if (pendingDelete) deleteDocument.mutate(pendingDelete.id);
+              }}
+              data-testid="button-confirm-delete-doc"
+            >
+              {deleteDocument.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </PageShell>
+  );
+}
+
+function Bubble({ role, content, testId }: { role: string; content: string; testId?: string }) {
+  const mine = role === "user";
+  return (
+    <div className={`flex ${mine ? "justify-end" : "justify-start"}`} data-testid={testId}>
+      <div
+        className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm shadow-sm ${
+          mine ? "rounded-br-md bg-[#14253D] text-white dark:bg-[#078ACB]" : "rounded-bl-md border bg-background text-foreground"
+        }`}
+      >
+        <p className="whitespace-pre-wrap break-words leading-relaxed">{content}</p>
       </div>
     </div>
+  );
+}
+
+function ListSkeleton({ rows }: { rows: number }) {
+  return (
+    <div className="space-y-3" aria-busy="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-start gap-3">
+          <Skeleton className="h-8 w-8 rounded-md" />
+          <div className="flex-1 space-y-1.5">
+            <Skeleton className="h-3.5 w-4/5" />
+            <Skeleton className="h-3 w-1/2" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function InlineRetry({ label, onRetry }: { label: string; onRetry: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-3 text-sm" role="alert">
+      <span className="text-muted-foreground">{label}</span>
+      <Button size="sm" variant="outline" className="h-8" onClick={onRetry}>
+        <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+        Try again
+      </Button>
     </div>
   );
 }

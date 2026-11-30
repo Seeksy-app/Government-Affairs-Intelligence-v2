@@ -171,6 +171,8 @@ import {
   type InsertMarketingAiRecommendation,
 } from "@shared/schema";
 
+export type MatterActivity = { docCount: number; conversationCount: number; lastActivityAt: Date | null };
+
 export interface IStorage {
   // Clients
   getClients(): Promise<Client[]>;
@@ -222,6 +224,7 @@ export interface IStorage {
 
   // Matters (sub-clients)
   getMatters(clientId: string): Promise<Matter[]>;
+  getMatterActivity(clientId: string): Promise<Map<string, MatterActivity>>;
   getMatter(id: string): Promise<Matter | undefined>;
   createMatter(matter: InsertMatter): Promise<Matter>;
   updateMatter(id: string, matter: Partial<InsertMatter>): Promise<Matter | undefined>;
@@ -720,6 +723,66 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(matters).where(eq(matters.clientId, clientId)).orderBy(desc(matters.updatedAt));
   }
 
+  // Per-project counts for the Research Projects list: documents,
+  // conversations, and the newest thing anyone added or asked.
+  async getMatterActivity(clientId: string): Promise<Map<string, MatterActivity>> {
+    const [docRows, convRows, msgRows] = await Promise.all([
+      db
+        .select({
+          matterId: researchDocuments.matterId,
+          n: count(),
+          last: sql<string | null>`max(${researchDocuments.createdAt})`,
+        })
+        .from(researchDocuments)
+        .where(eq(researchDocuments.clientId, clientId))
+        .groupBy(researchDocuments.matterId),
+      db
+        .select({
+          matterId: researchConversations.matterId,
+          n: count(),
+          last: sql<string | null>`max(${researchConversations.createdAt})`,
+        })
+        .from(researchConversations)
+        .where(eq(researchConversations.clientId, clientId))
+        .groupBy(researchConversations.matterId),
+      db
+        .select({
+          matterId: researchConversations.matterId,
+          last: sql<string | null>`max(${researchMessages.createdAt})`,
+        })
+        .from(researchMessages)
+        .innerJoin(researchConversations, eq(researchMessages.conversationId, researchConversations.id))
+        .where(eq(researchConversations.clientId, clientId))
+        .groupBy(researchConversations.matterId),
+    ]);
+    const out = new Map<string, MatterActivity>();
+    const entry = (id: string) => {
+      let e = out.get(id);
+      if (!e) {
+        e = { docCount: 0, conversationCount: 0, lastActivityAt: null };
+        out.set(id, e);
+      }
+      return e;
+    };
+    const bump = (e: MatterActivity, last: string | null) => {
+      if (!last) return;
+      const t = new Date(last);
+      if (!e.lastActivityAt || t > e.lastActivityAt) e.lastActivityAt = t;
+    };
+    for (const r of docRows) {
+      const e = entry(r.matterId);
+      e.docCount = Number(r.n);
+      bump(e, r.last);
+    }
+    for (const r of convRows) {
+      const e = entry(r.matterId);
+      e.conversationCount = Number(r.n);
+      bump(e, r.last);
+    }
+    for (const r of msgRows) bump(entry(r.matterId), r.last);
+    return out;
+  }
+
   async getMatter(id: string): Promise<Matter | undefined> {
     const [matter] = await db.select().from(matters).where(eq(matters.id, id));
     return matter;
@@ -740,6 +803,12 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteMatter(id: string): Promise<void> {
+    // Messages hang off conversations, so clear them first or they're orphaned.
+    await db
+      .delete(researchMessages)
+      .where(
+        sql`${researchMessages.conversationId} in (select ${researchConversations.id} from ${researchConversations} where ${researchConversations.matterId} = ${id})`,
+      );
     await db.delete(researchDocuments).where(eq(researchDocuments.matterId, id));
     await db.delete(researchConversations).where(eq(researchConversations.matterId, id));
     await db.delete(matters).where(eq(matters.id, id));
