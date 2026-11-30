@@ -10757,7 +10757,7 @@ Format your response with clear headers and bullet points. Be specific and data-
 
       const { db } = await import("./db");
       const { briefs } = await import("@shared/schema");
-      const { eq, and } = await import("drizzle-orm");
+      const { eq, and, isNull, isNotNull } = await import("drizzle-orm");
       const { randomUUID } = await import("crypto");
 
       const [existing] = await db
@@ -10767,26 +10767,23 @@ Format your response with clear headers and bullet points. Be specific and data-
         .limit(1);
       if (!existing) return res.status(404).json({ message: "Brief not found" });
 
-      const isOn = !existing.linkDisabledAt;
-      const changes = parsed.data.on
-        ? isOn
-          ? null // already on: keep the link people have
-          : { linkDisabledAt: null, publicUuid: randomUUID() }
-        : isOn
-          ? { linkDisabledAt: new Date() }
-          : null;
-
-      const [row] = changes
-        ? await db
-            .update(briefs)
-            .set({ ...changes, updatedAt: new Date() })
-            .where(and(eq(briefs.id, existing.id), eq(briefs.clientId, clientId)))
-            .returning({ publicUuid: briefs.publicUuid, linkDisabledAt: briefs.linkDisabledAt })
-        : await db
-            .select({ publicUuid: briefs.publicUuid, linkDisabledAt: briefs.linkDisabledAt })
-            .from(briefs)
-            .where(eq(briefs.id, existing.id))
-            .limit(1);
+      // Each change applies only from the opposite state, so two clicks at
+      // once can't issue two links (the second would kill the first).
+      const scope = and(eq(briefs.id, existing.id), eq(briefs.clientId, clientId));
+      const cols = { publicUuid: briefs.publicUuid, linkDisabledAt: briefs.linkDisabledAt };
+      if (parsed.data.on) {
+        await db
+          .update(briefs)
+          .set({ linkDisabledAt: null, publicUuid: randomUUID(), updatedAt: new Date() })
+          .where(and(scope, isNotNull(briefs.linkDisabledAt)));
+      } else {
+        await db
+          .update(briefs)
+          .set({ linkDisabledAt: new Date(), updatedAt: new Date() })
+          .where(and(scope, isNull(briefs.linkDisabledAt)));
+      }
+      const [row] = await db.select(cols).from(briefs).where(scope).limit(1);
+      if (!row) return res.status(404).json({ message: "Brief not found" });
 
       res.json({ linkOn: !row.linkDisabledAt, publicUuid: row.publicUuid, linkDisabledAt: row.linkDisabledAt });
     } catch (err: any) {
@@ -10949,11 +10946,11 @@ Format your response with clear headers and bullet points. Be specific and data-
         .where(eq(briefs.publicUuid, req.params.publicUuid))
         .limit(1);
 
+      if (brief?.linkDisabledAt) {
+        return res.status(410).json({ message: "This link has been switched off." });
+      }
       if (!brief || brief.status !== "ready") {
         return res.status(404).json({ message: "Brief not found or not ready" });
-      }
-      if (brief.linkDisabledAt) {
-        return res.status(410).json({ message: "This link has been switched off." });
       }
 
       const sources = await db

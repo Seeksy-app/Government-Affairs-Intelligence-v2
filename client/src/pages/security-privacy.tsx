@@ -36,11 +36,11 @@ export default function SecurityPrivacyPage() {
             <GaMark size={30} />
             <span className="text-[15px] font-semibold tracking-tight">GovernmentAffairs.io</span>
           </a>
-          <Link href="/login">
-            <Button size="sm" variant="outline" data-testid="button-log-in">
+          <Button asChild size="sm" variant="outline">
+            <Link href="/login" data-testid="button-log-in">
               Log in
-            </Button>
-          </Link>
+            </Link>
+          </Button>
         </div>
       </header>
 
@@ -147,12 +147,12 @@ export default function SecurityPrivacyPage() {
                   </p>
                 </div>
               </div>
-              <a href={`mailto:${SUPPORT_EMAIL}`}>
-                <Button className="bg-white text-[#14253D] hover:bg-white/90" data-testid="button-email-us">
+              <Button asChild className="bg-white text-[#14253D] hover:bg-white/90">
+                <a href={`mailto:${SUPPORT_EMAIL}`} data-testid="button-email-us">
                   Email us
                   <ArrowRight className="ml-1.5 h-4 w-4" />
-                </Button>
-              </a>
+                </a>
+              </Button>
             </div>
           </section>
 
