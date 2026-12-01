@@ -36,3 +36,16 @@ FROM (VALUES
   ('PBS NewsHour Politics', 'https://www.pbs.org/newshour/feeds/rss/politics', 'https://www.pbs.org/newshour/politics', 'politics', 5)
 ) AS v(name, feed_url, website_url, category, tier)
 WHERE NOT EXISTS (SELECT 1 FROM rss_feeds f WHERE f.feed_url = v.feed_url);
+
+-- If any replacement was already stored but switched off, switch it on.
+UPDATE rss_feeds
+SET is_active = true,
+    updated_at = now()
+WHERE is_active IS DISTINCT FROM true
+  AND feed_url IN (
+    'https://www.brookings.edu/feed/?post_type=article',
+    'https://www.atlanticcouncil.org/feed/',
+    'https://www.aei.org/feed/',
+    'https://feeds.npr.org/1014/rss.xml',
+    'https://www.pbs.org/newshour/feeds/rss/politics'
+  );
