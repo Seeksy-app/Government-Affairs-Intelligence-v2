@@ -32,9 +32,11 @@ const defaultRssFeeds = [
   { name: "Defense News", feedUrl: "https://www.defensenews.com/arc/outboundfeeds/rss/", category: "defense", tier: 2 },
   
   // TIER 3: Think Tanks & Policy
-  { name: "Brookings Institution", feedUrl: "https://www.brookings.edu/topic/politics-government/feed/", category: "policy", tier: 3 },
-  { name: "CSIS", feedUrl: "https://www.csis.org/analysis/feed", category: "policy", tier: 3 },
-  { name: "Heritage Foundation", feedUrl: "https://www.heritage.org/rss/all-research.xml", category: "policy", tier: 3 },
+  // (Dec 2026: CSIS's feed is blocked or years out of date and Heritage blocks
+  // automated readers, so Atlantic Council and AEI stand in for them.)
+  { name: "Brookings Institution", feedUrl: "https://www.brookings.edu/feed/?post_type=article", category: "policy", tier: 3 },
+  { name: "Atlantic Council", feedUrl: "https://www.atlanticcouncil.org/feed/", category: "policy", tier: 3 },
+  { name: "American Enterprise Institute", feedUrl: "https://www.aei.org/feed/", category: "policy", tier: 3 },
   
   // TIER 4: Federal Agencies
   { name: "White House", feedUrl: "https://www.whitehouse.gov/news/feed/", category: "politics", tier: 4 },
@@ -43,8 +45,10 @@ const defaultRssFeeds = [
   
   // TIER 5: Specialized
   { name: "Task & Purpose", feedUrl: "https://taskandpurpose.com/feed/", category: "defense", tier: 5 },
-  { name: "AP Politics", feedUrl: "https://rss.app/feeds/p6tKgOOzqpQnkKlW.xml", category: "politics", tier: 5 },
-  { name: "Reuters Politics", feedUrl: "https://www.reutersagency.com/feed/?best-topics=political-general&post_type=best", category: "politics", tier: 5 },
+  // (Dec 2026: AP and Reuters no longer publish free feeds; NPR and PBS
+  // NewsHour cover the same wire-style politics news.)
+  { name: "NPR Politics", feedUrl: "https://feeds.npr.org/1014/rss.xml", category: "politics", tier: 5 },
+  { name: "PBS NewsHour Politics", feedUrl: "https://www.pbs.org/newshour/feeds/rss/politics", category: "politics", tier: 5 },
 ];
 
 const parser = new Parser({
