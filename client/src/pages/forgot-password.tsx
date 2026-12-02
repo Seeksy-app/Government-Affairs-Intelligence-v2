@@ -60,12 +60,12 @@ export default function ForgotPasswordPage() {
               <CheckCircle className="w-6 h-6 text-green-600 dark:text-green-400" />
             </div>
             <CardTitle>Check Your Email</CardTitle>
-            <CardDescription>
+            <CardDescription className="text-balance">
               If an account with that email exists, we've sent a password reset link.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <p className="text-sm text-muted-foreground text-center">
+            <p className="text-balance text-sm text-muted-foreground text-center">
               The link will expire in 1 hour. Check your spam folder if you don't see the email.
             </p>
             <Link href="/login" className="block">
