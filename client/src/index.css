@@ -320,11 +320,19 @@
   }
 
   /* Does not work on elements with overflow:hidden! */
+  /* Skips elements that ask for absolute/fixed placement (e.g. the show-password
+     eye inside an input) — this rule's specificity would otherwise beat `.absolute`. */
+  .hover-elevate:not(.no-default-hover-elevate):not(.absolute):not(.fixed),
+  .active-elevate:not(.no-default-active-elevate):not(.absolute):not(.fixed),
+  .hover-elevate-2:not(.no-default-hover-elevate):not(.absolute):not(.fixed),
+  .active-elevate-2:not(.no-default-active-elevate):not(.absolute):not(.fixed) {
+    position: relative;
+  }
+
   .hover-elevate:not(.no-default-hover-elevate),
   .active-elevate:not(.no-default-active-elevate),
   .hover-elevate-2:not(.no-default-hover-elevate),
   .active-elevate-2:not(.no-default-active-elevate) {
-    position: relative;
     z-index: 0;
   }
 

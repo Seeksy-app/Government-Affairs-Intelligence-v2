@@ -121,6 +121,7 @@ export default function SetPasswordPage() {
                       <div className="relative">
                         <Input
                           type={showPassword ? "text" : "password"}
+                          className="pr-10"
                           placeholder="Enter your password"
                           data-testid="input-password"
                           {...field}
@@ -152,6 +153,7 @@ export default function SetPasswordPage() {
                       <div className="relative">
                         <Input
                           type={showConfirmPassword ? "text" : "password"}
+                          className="pr-10"
                           placeholder="Confirm your password"
                           data-testid="input-confirm-password"
                           {...field}
