@@ -55,7 +55,7 @@ export function TopBarLinks() {
             }`}
           >
             <span className="relative">
-              <Icon3D name={l.icon3d} className="h-8 w-8" />
+              <Icon3D name={l.icon3d} className="h-9 w-9" />
               {n > 0 && (
                 <span
                   className="absolute -right-3 -top-2 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#078ACB] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-card"
@@ -75,7 +75,7 @@ export function TopBarLinks() {
         className="flex min-w-[72px] flex-col items-center justify-center gap-1 rounded-lg px-3 py-1 text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/50"
         data-testid="topnav-research-assistant"
       >
-        <Icon3D name="assistant" className="h-8 w-8" />
+        <Icon3D name="assistant" className="h-9 w-9" />
         <span className="whitespace-nowrap text-xs font-medium leading-none">Research assistant</span>
       </button>
     </nav>
