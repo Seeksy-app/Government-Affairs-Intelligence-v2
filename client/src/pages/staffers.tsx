@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { getAvatarUrl } from "@/lib/avatar-utils";
+import { MemberPhoto, useMemberPhotos } from "@/lib/member-photos";
 import { useLocation, useSearch } from "wouter";
 import {
   Plus,
@@ -268,6 +269,7 @@ function StafferCard({
   testId?: string;
 }) {
   const where = member ? `Office of ${member}` : office;
+  const memberPhotos = useMemberPhotos();
   return (
     <div
       role="button"
@@ -303,8 +305,8 @@ function StafferCard({
         </div>
       </div>
       {where && (
-        <p className="mt-3 flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
-          <Landmark className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        <p className="mt-3 flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+          <MemberPhoto url={member ? memberPhotos[member] : null} name={member} />
           <span className="truncate">{where}</span>
         </p>
       )}
@@ -383,6 +385,7 @@ type DirectoryStatus = {
 };
 
 export default function StaffersPage() {
+  const memberPhotos = useMemberPhotos();
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const [activeTab, setActiveTab] = useState<string>("legistorm");
@@ -1494,7 +1497,15 @@ export default function StaffersPage() {
                 {lsStafferDetail.currentMemberName && (
                   <div>
                     <p className="text-sm font-medium text-muted-foreground">Member</p>
-                    <p className="text-sm">{lsStafferDetail.currentMemberName}</p>
+                    <div className="mt-1 flex items-center gap-2.5">
+                      <MemberPhoto
+                        url={memberPhotos[lsStafferDetail.currentMemberName]}
+                        name={lsStafferDetail.currentMemberName}
+                        className="h-10 w-10"
+                        iconClassName="h-4 w-4 text-muted-foreground"
+                      />
+                      <p className="text-sm">{lsStafferDetail.currentMemberName}</p>
+                    </div>
                   </div>
                 )}
                 {lsStafferDetail.currentOffice && (
@@ -1904,8 +1915,13 @@ export default function StaffersPage() {
                     Current Position
                   </h4>
                   {selectedVetStaffer.currentMemberName && (
-                    <div className="flex items-center gap-2">
-                      <Landmark className="h-4 w-4 text-muted-foreground" />
+                    <div className="flex items-center gap-2.5">
+                      <MemberPhoto
+                        url={memberPhotos[selectedVetStaffer.currentMemberName]}
+                        name={selectedVetStaffer.currentMemberName}
+                        className="h-10 w-10"
+                        iconClassName="h-4 w-4 text-muted-foreground"
+                      />
                       <span className="text-sm">Office of {selectedVetStaffer.currentMemberName}</span>
                     </div>
                   )}

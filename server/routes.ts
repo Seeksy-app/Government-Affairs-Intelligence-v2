@@ -33,6 +33,7 @@ import {
 } from "@shared/schema";
 import { extractVideoId, checkTranscriptAvailable, getTranscript, TRANSCRIPT_SOURCES, checkPendingWatchList } from "./services/youtube-watchlist";
 import { CongressAPI, formatBillId, parseBillId, lookupMemberPortrait } from "./services/congress-api";
+import { getMemberPhotos } from "./services/member-photos";
 import { kalshiApi } from "./services/kalshi-api";
 import { syncAccountPosts, syncAllClientAccounts } from "./services/social-tracker";
 import { z } from "zod";
@@ -7642,6 +7643,17 @@ ${context ? `Context from recent research:\n${context}` : ""}`;
   });
 
   // ==================== LEGISTORM ROUTES ====================
+
+  // Member name → official Congress.gov portrait, for staffer cards.
+  app.get("/api/member-photos", isAuthenticated, async (_req, res) => {
+    try {
+      res.setHeader("Cache-Control", "private, max-age=3600");
+      res.json(await getMemberPhotos());
+    } catch (error) {
+      console.error("[member-photos] route failed:", error);
+      res.json({});
+    }
+  });
 
   app.get("/api/legistorm/status", isAuthenticated, async (req, res) => {
     try {
