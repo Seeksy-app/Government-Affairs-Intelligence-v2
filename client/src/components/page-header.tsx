@@ -103,7 +103,7 @@ export function PageHeader({
         <div className="flex min-w-0 items-center gap-4">
           {icon && (
             <span className="hidden h-14 w-14 shrink-0 place-items-center rounded-xl border bg-card shadow-sm sm:grid">
-              <Icon3D name={icon} className="h-10 w-10" />
+              <Icon3D name={icon} className="h-11 w-11" />
             </span>
           )}
           <div className="min-w-0">
