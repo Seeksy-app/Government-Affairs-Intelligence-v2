@@ -31,6 +31,16 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import type { Client, InsertClient } from "@shared/schema";
 
 export default function AdminClients() {
@@ -38,6 +48,9 @@ export default function AdminClients() {
   const [, navigate] = useLocation();
   const [searchQuery, setSearchQuery] = useState("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  // Deleting a firm removes all of its data, so it asks first and wants the name typed.
+  const [pendingDelete, setPendingDelete] = useState<Client | null>(null);
+  const [confirmName, setConfirmName] = useState("");
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [formData, setFormData] = useState<Partial<InsertClient>>({
     name: "",
@@ -86,7 +99,9 @@ export default function AdminClients() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/clients"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/stats"] });
-      toast({ title: "Client deleted successfully" });
+      setPendingDelete(null);
+      setConfirmName("");
+      toast({ title: "Firm deleted" });
     },
     onError: (error: Error) => {
       toast({ title: "Error deleting client", description: error.message, variant: "destructive" });
@@ -294,7 +309,11 @@ export default function AdminClients() {
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             className="text-destructive"
-                            onClick={() => deleteMutation.mutate(client.id)}
+                            onClick={() => {
+                              setConfirmName("");
+                              setPendingDelete(client);
+                            }}
+                            data-testid={`button-delete-${client.id}`}
                           >
                             <Trash2 className="w-4 h-4 mr-2" />
                             Delete
@@ -317,6 +336,48 @@ export default function AdminClients() {
           )}
         </CardContent>
       </Card>
+
+      <AlertDialog
+        open={!!pendingDelete}
+        onOpenChange={(open) => {
+          if (!open && !deleteMutation.isPending) setPendingDelete(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {pendingDelete?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently removes the firm and everything in it: contacts, tracked bills, answers, cards,
+              portals, clients and settings. Its team members lose access, but their logins stay. This can't be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="confirm-firm-name">Type the firm's name to confirm</Label>
+            <Input
+              id="confirm-firm-name"
+              value={confirmName}
+              onChange={(e) => setConfirmName(e.target.value)}
+              placeholder={pendingDelete?.name}
+              autoComplete="off"
+              data-testid="input-confirm-delete"
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteMutation.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={!pendingDelete || confirmName.trim() !== pendingDelete.name.trim() || deleteMutation.isPending}
+              onClick={(e) => {
+                e.preventDefault();
+                if (pendingDelete) deleteMutation.mutate(pendingDelete.id);
+              }}
+              data-testid="button-confirm-delete"
+            >
+              {deleteMutation.isPending ? "Deleting…" : "Delete firm"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
