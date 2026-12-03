@@ -11122,6 +11122,70 @@ Format your response with clear headers and bullet points. Be specific and data-
     }
   });
 
+  // ─── AI Affairs ─────────────────────────────────────────────────────────
+  // AI bills in Congress and the states, and members' AI engagement scores.
+  // All reads come from our DB (ai_policy_bills) and the cached roster.
+  const aiError = (res: any, err: any, fallback: string) => {
+    if (typeof err?.status === "number") return res.status(err.status).json({ message: err.message });
+    // 42P01 = table missing: migration 0014 hasn't been run yet.
+    if ((err?.code ?? err?.cause?.code) === "42P01") return res.json({ notReady: true });
+    console.error(fallback, err);
+    return res.status(500).json({ message: fallback });
+  };
+
+  app.get("/api/ai-affairs/overview", isAuthenticated, async (_req, res) => {
+    try {
+      const { getAiOverview } = await import("./services/ai-affairs");
+      res.json(await getAiOverview());
+    } catch (err) {
+      aiError(res, err, "AI Affairs is unavailable right now.");
+    }
+  });
+
+  app.get("/api/ai-affairs/bills", isAuthenticated, async (req, res) => {
+    try {
+      const { listAiBills } = await import("./services/ai-affairs");
+      const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 200) : undefined);
+      res.json(await listAiBills({ jurisdiction: str(req.query.jurisdiction), stage: str(req.query.stage), q: str(req.query.q) }));
+    } catch (err) {
+      aiError(res, err, "Couldn't load AI bills.");
+    }
+  });
+
+  app.get("/api/ai-affairs/members", isAuthenticated, async (_req, res) => {
+    try {
+      const { getMemberScores, SCORE_METHOD } = await import("./services/ai-affairs");
+      res.json({ members: await getMemberScores(), method: SCORE_METHOD });
+    } catch (err) {
+      aiError(res, err, "Couldn't load member scores.");
+    }
+  });
+
+  app.get("/api/ai-affairs/members/:bioguideId", isAuthenticated, async (req, res) => {
+    try {
+      const id = String(req.params.bioguideId);
+      if (!/^[A-Z]\d{6}$/.test(id)) return res.status(400).json({ message: "Unknown member." });
+      const { getMemberAiBills } = await import("./services/ai-affairs");
+      res.json(await getMemberAiBills(id));
+    } catch (err) {
+      aiError(res, err, "Couldn't load this member's AI bills.");
+    }
+  });
+
+  // Recent AI news coverage of a member (SearchAPI; cached a day, 30/firm/day).
+  app.post("/api/ai-affairs/members/:bioguideId/news", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = await firmScope(req, res);
+      if (!clientId) return;
+      const id = String(req.params.bioguideId);
+      if (!/^[A-Z]\d{6}$/.test(id)) return res.status(400).json({ message: "Unknown member." });
+      const { memberAiNews } = await import("./services/ai-affairs");
+      res.json({ items: await memberAiNews(clientId, id) });
+    } catch (err) {
+      aiError(res, err, "Couldn't search the news right now.");
+    }
+  });
+
   // GET /api/state-map — one summary per state for the State map (delegation,
   // Hill staff, the firm's bills and contacts, FEMA declarations, alerts).
   app.get("/api/state-map", isAuthenticated, async (req, res) => {

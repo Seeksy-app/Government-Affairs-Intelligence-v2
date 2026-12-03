@@ -18,6 +18,7 @@ import {
   Lock,
   LogOut,
   MapPin,
+  Cpu,
   Map as MapIcon,
   Megaphone,
   MonitorPlay,
@@ -130,6 +131,7 @@ const CLIENT_GROUPS: RailGroup[] = [
         ],
       },
       { key: "hearings", label: "Hearings", icon: CalendarDays, pages: [page("Hearings & Schedules", "/schedules", CalendarDays, "schedules")] },
+      { key: "ai", label: "AI Affairs", icon: Cpu, pages: [page("AI Affairs", "/ai-affairs", Cpu, "ai-affairs")] },
     ],
   },
   {
@@ -321,6 +323,7 @@ const RAIL_3D: Partial<Record<string, Icon3DName>> = {
   cards: "cards",
   bills: "bills",
   hearings: "hearings",
+  ai: "ai",
   knowledge: "help",
 };
 
