@@ -20,6 +20,7 @@ export const ICON_3D = [
   "access",
   "grid",
   "security",
+  "ai",
 ] as const;
 
 export type Icon3DName = (typeof ICON_3D)[number];

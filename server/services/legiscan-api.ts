@@ -208,3 +208,39 @@ export function parseMasterList(data: any): Map<number, string> {
   }
   return map;
 }
+
+// One page (50 results) of a full-text search, with LegiScan's relevance score.
+// state "ALL" searches every legislature including Congress ("US"); year=2 is
+// the current session. Costs one query per page — callers cap the page count.
+export interface SearchPageResult {
+  legiscanBillId: number;
+  state: string;
+  billNumber: string;
+  title: string;
+  relevance: number;
+  lastAction: string | null;
+  lastActionDate: string | null;
+  url: string | null;
+  changeHash: string | null;
+}
+
+export async function searchBillsPage(
+  state: string,
+  query: string,
+  page: number,
+): Promise<{ results: SearchPageResult[]; pageTotal: number; count: number }> {
+  const data = await call("getSearch", { state, query, year: 2, page });
+  const summary = data?.searchresult?.summary ?? {};
+  const results = numericEntries<any>(data?.searchresult).map((r) => ({
+    legiscanBillId: Number(r.bill_id),
+    state: String(r.state ?? ""),
+    billNumber: String(r.bill_number ?? ""),
+    title: String(r.title ?? ""),
+    relevance: Number(r.relevance) || 0,
+    lastAction: r.last_action || null,
+    lastActionDate: r.last_action_date || null,
+    url: r.url || null,
+    changeHash: r.change_hash || null,
+  }));
+  return { results, pageTotal: Number(summary.page_total) || 1, count: Number(summary.count) || results.length };
+}

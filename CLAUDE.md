@@ -190,6 +190,31 @@ Working end-to-end:
   free public Gamma API (no key), 5-min cache per tag, normalized to the
   Kalshi market shape (yes/no only, ≤6 outcomes per multi-candidate event,
   "…?" titles filled in). Not via Parallel's paid connector.
+- **State Map** (`/states`, Bills menu; server/services/state-map.ts): U.S.
+  map (shapes pre-built into client/public/maps/us-states.json by
+  script/us-map) with views Your work / Senate delegation / Disasters (12 mo)
+  / Alerts now / Hill staff; click a state for delegation w/ portraits, the
+  firm's bills + contacts there, Hill staff link (`/staffers?state=XX`), FEMA
+  declarations (OpenFEMA **FemaWebDisasterDeclarations** — one row per
+  declaration; the per-county Summaries feed took 12–16s and timed out on
+  Render) and Weather watch alerts. No LegiScan calls.
+- **AI Affairs** (`/ai-affairs`, own rail item, 3D icon "ai"; migration
+  `0014_ai_affairs.sql` → `ai_policy_bills`, `ai_policy_sync`;
+  server/services/ai-affairs.ts): weekly (Render only, logs `[ai-affairs]`)
+  LegiScan `getSearch state=ALL "artificial intelligence"` ≤ 40 pages (≤ 40
+  queries/run), kept when the title is about AI or relevance ≥ 80; federal
+  sponsors/co-sponsors + stage from Congress.gov, re-read when change_hash
+  moves. Stage = heuristics on last action (`stageFromAction`). Members tab =
+  **AI engagement score** 1–100 from AI bills sponsored/co-sponsored (Andrew
+  chose "engagement", not "understanding" — nothing public measures
+  understanding; keep the method text shown). "Find recent AI coverage" =
+  SearchAPI google_news on click (24h cache, 30/firm/day). Routes return
+  `{notReady:true}` until the migration exists. UI keeps the word "AI" here
+  (AI-regulation exception to the SI rule; Andrew, Dec 2026).
+- **Admin → Clients → Delete** removes the firm and every row with its
+  `client_id` (tables found at run time, referenced tables last) plus rows
+  keyed by its briefs/contacts/portals, in one transaction; asks for the
+  firm's name first. User logins stay.
 - **Email** via `RESEND_API_KEY` (+ optional `RESEND_FROM_EMAIL`, default
   no-reply@governmentaffairs.io). Password reset works. The old Replit
   connector email path is deleted.

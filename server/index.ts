@@ -228,6 +228,12 @@ app.use((req, res, next) => {
         import("./services/legistorm-scheduler")
           .then(({ startLegistormScheduler }) => startLegistormScheduler())
           .catch((err) => console.error("[legistorm] scheduler failed to start:", err));
+
+        // AI Affairs — weekly LegiScan AI-bill search + Congress.gov sponsors;
+        // logs under [ai-affairs]. Render only.
+        import("./services/ai-affairs")
+          .then(({ startAiPolicyScheduler }) => startAiPolicyScheduler())
+          .catch((err) => console.error("[ai-affairs] scheduler failed to start:", err));
       }
 
       // Auto-sync House directory if cache is empty

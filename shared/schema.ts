@@ -1965,3 +1965,49 @@ export const cardReplies = pgTable("card_replies", {
 
 export type TopicCard = typeof topicCards.$inferSelect;
 export type CardReply = typeof cardReplies.$inferSelect;
+
+// ─── AI Affairs ───────────────────────────────────────────────────────────────
+// AI bills in Congress and the states (migration 0014). Public legislative data
+// shared by every firm; refreshed weekly by server/services/ai-affairs.ts.
+
+export type AiBillStage = "introduced" | "advancing" | "passed" | "enacted" | "stalled";
+
+export interface AiBillSponsor {
+  bioguideId: string;
+  name: string;
+  party: string | null;
+  state: string | null;
+  district: number | null;
+  role: "sponsor" | "cosponsor";
+}
+
+export const aiPolicyBills = pgTable("ai_policy_bills", {
+  legiscanBillId: integer("legiscan_bill_id").primaryKey(),
+  jurisdiction: text("jurisdiction").notNull(),
+  billNumber: text("bill_number").notNull(),
+  title: text("title").notNull(),
+  stage: text("stage").$type<AiBillStage>().notNull().default("introduced"),
+  lastAction: text("last_action"),
+  lastActionDate: text("last_action_date"),
+  url: text("url"),
+  relevance: integer("relevance"),
+  changeHash: text("change_hash"),
+  congress: integer("congress"),
+  billType: text("bill_type"),
+  billNo: integer("bill_no"),
+  sponsors: jsonb("sponsors").$type<AiBillSponsor[]>(),
+  sponsorsSyncedAt: timestamp("sponsors_synced_at"),
+  firstSeenAt: timestamp("first_seen_at").notNull().defaultNow(),
+  lastSeenAt: timestamp("last_seen_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export type AiPolicyBill = typeof aiPolicyBills.$inferSelect;
+
+export const aiPolicySync = pgTable("ai_policy_sync", {
+  id: text("id").primaryKey(),
+  lastStartedAt: timestamp("last_started_at"),
+  lastFinishedAt: timestamp("last_finished_at"),
+  lastOkAt: timestamp("last_ok_at"),
+  detail: jsonb("detail").$type<Record<string, unknown>>(),
+});
