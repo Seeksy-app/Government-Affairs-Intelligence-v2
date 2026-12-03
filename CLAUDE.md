@@ -202,11 +202,14 @@ Working end-to-end:
   `0014_ai_affairs.sql` → `ai_policy_bills`, `ai_policy_sync`;
   server/services/ai-affairs.ts): weekly (Render only, logs `[ai-affairs]`)
   LegiScan `getSearch state=ALL "artificial intelligence"` ≤ 40 pages (≤ 40
-  queries/run), kept when the title is about AI or relevance ≥ 80; federal
+  queries/run), kept only when the title is about AI (LegiScan relevance is
+  relative — useless as a filter); federal non-title hits are checked against
+  Congress.gov's official title/subjects; `SYNC_VERSION` bump re-runs; federal
   sponsors/co-sponsors + stage from Congress.gov, re-read when change_hash
   moves. Stage = heuristics on last action (`stageFromAction`). Members tab =
-  **AI engagement score** 1–100 from AI bills sponsored/co-sponsored (Andrew
-  chose "engagement", not "understanding" — nothing public measures
+  **AI engagement score** 1–100 from AI bills sponsored/co-sponsored, weighted
+  toward sponsoring (Andrew, Dec 2026: co-sponsorship points capped at 15)
+  (Andrew chose "engagement", not "understanding" — nothing public measures
   understanding; keep the method text shown). "Find recent AI coverage" =
   SearchAPI google_news on click (24h cache, 30/firm/day). Routes return
   `{notReady:true}` until the migration exists. UI keeps the word "AI" here

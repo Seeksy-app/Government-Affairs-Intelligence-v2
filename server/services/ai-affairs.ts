@@ -518,12 +518,15 @@ export interface MemberScore {
   movedOrLaw: number;
 }
 
-// Points: sponsor a bill 10 (a resolution 4), co-sponsor a bill 3 (a resolution
-// 1); a sponsored bill that moved +6, became law +15; a co-sponsored bill that
-// became law +3. Score = 100 × (1 − e^(−points/30)), at least 1: one sponsored
-// bill ≈ 28, a sponsor with a few co-sponsorships ≈ 50, a sustained record → 90+.
+// Writing bills counts far more than signing on to them (Andrew, Dec 2026).
+// Points: sponsor a bill 15 (a resolution 6); a sponsored bill that moved +8,
+// became law +20. Co-sponsor a bill 1 (a resolution 0.5), +2 if it became law,
+// with co-sponsorship points capped at 15 — signing on alone tops out around
+// "Getting involved". Score = 100 × (1 − e^(−points/45)), at least 1: one
+// sponsored bill ≈ 28, two ≈ 49, a sustained record of authorship → 85+.
+const CO_POINTS_CAP = 15;
 export const SCORE_METHOD =
-  "Points from AI bills in the current Congress: sponsor a bill 10 (a resolution 4), co-sponsor a bill 3 (a resolution 1); a sponsored bill that moved +6, became law +15; a co-sponsored bill that became law +3. Score = 100 × (1 − e^(−points ÷ 30)), minimum 1. It measures engagement on the public record, not knowledge. Committee work and hearings aren't counted yet.";
+  "Points from AI bills in the current Congress, weighted toward writing bills: sponsor a bill 15 (a resolution 6); a sponsored bill that moved +8, became law +20. Co-sponsor a bill 1 (a resolution 0.5), +2 if it became law, with co-sponsorships counting for at most 15 points in all. Score = 100 × (1 − e^(−points ÷ 45)), minimum 1. It measures engagement on the public record, not knowledge. Committee work and hearings aren't counted yet.";
 
 function band(score: number): MemberScore["band"] {
   if (score >= 75) return "Leading";
@@ -552,21 +555,22 @@ export async function getMemberScores(): Promise<MemberScore[]> {
   const key = process.env.CONGRESS_API_KEY;
   const roster = key ? await new CongressAPI(key).getCurrentMembersCached().catch(() => [] as SimpleMember[]) : [];
   const bills = (await allBills()).filter((b) => b.jurisdiction === "US" && b.sponsors);
-  const points = new Map<string, { p: number; s: number; c: number; m: number }>();
+  // p = sponsor points, cp = co-sponsor points (capped below).
+  const points = new Map<string, { p: number; cp: number; s: number; c: number; m: number }>();
   for (const b of bills) {
     const res = isResolution(b);
     const moved = b.stage === "advancing" || b.stage === "passed";
     for (const sp of b.sponsors ?? []) {
-      const e = points.get(sp.bioguideId) ?? { p: 0, s: 0, c: 0, m: 0 };
+      const e = points.get(sp.bioguideId) ?? { p: 0, cp: 0, s: 0, c: 0, m: 0 };
       if (sp.role === "sponsor") {
         e.s += 1;
-        e.p += res ? 4 : 10;
-        if (moved) { e.p += 6; e.m += 1; }
-        if (b.stage === "enacted") { e.p += 15; e.m += 1; }
+        e.p += res ? 6 : 15;
+        if (moved) { e.p += 8; e.m += 1; }
+        if (b.stage === "enacted") { e.p += 20; e.m += 1; }
       } else {
         e.c += 1;
-        e.p += res ? 1 : 3;
-        if (b.stage === "enacted") e.p += 3;
+        e.cp += res ? 0.5 : 1;
+        if (b.stage === "enacted") e.cp += 2;
       }
       points.set(sp.bioguideId, e);
     }
@@ -574,8 +578,9 @@ export async function getMemberScores(): Promise<MemberScore[]> {
   const members: MemberScore[] = [];
   for (const m of roster) {
     if (m.chamber !== "Senate" && m.chamber !== "House") continue;
-    const e = points.get(m.bioguideId) ?? { p: 0, s: 0, c: 0, m: 0 };
-    const score = Math.max(1, Math.round(100 * (1 - Math.exp(-e.p / 30))));
+    const e = points.get(m.bioguideId) ?? { p: 0, cp: 0, s: 0, c: 0, m: 0 };
+    const total = e.p + Math.min(e.cp, CO_POINTS_CAP);
+    const score = Math.max(1, Math.round(100 * (1 - Math.exp(-total / 45))));
     members.push({
       bioguideId: m.bioguideId,
       name: displayName(m),
