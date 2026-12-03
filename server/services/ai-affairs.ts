@@ -17,7 +17,7 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "../db";
 import { aiPolicyBills, aiPolicySync, type AiBillSponsor, type AiBillStage, type AiPolicyBill } from "@shared/schema";
 import { LEGISCAN_ATTRIBUTION, US_STATES } from "@shared/bill-label";
-import { searchBillsPage, isLegiScanConfigured } from "./legiscan-api";
+import { searchBillsPage, isLegiScanConfigured, type SearchPageResult } from "./legiscan-api";
 import { CongressAPI, type SimpleMember } from "./congress-api";
 
 const TAG = "[ai-affairs]";
@@ -28,12 +28,15 @@ const RETRY_AFTER_MS = 6 * 60 * 60 * 1000;
 const SPONSORS_STALE_MS = 14 * 24 * 60 * 60 * 1000;
 const CONGRESS_BASE = "https://api.congress.gov/v3";
 
-// Titles that are about AI. Bills that only mention AI somewhere in the text
-// (budgets, omnibus education bills) are kept only when LegiScan rates them
-// highly relevant.
+// Bills count as AI bills only when their title is about AI. LegiScan's
+// relevance is relative (every result scores 87–100), so it can't tell a
+// deepfake bill from a budget that mentions AI once. Federal bills whose
+// title doesn't say AI get a second look: Congress.gov's official title and
+// its "Artificial intelligence" subject tag.
 const AI_TITLE =
-  /artificial intelligence|\bA\.?I\.?\b|algorithm|automated decision|deep ?fakes?|synthetic (media|images?|content|performer)|machine learning|chat ?bots?|generative|digital replica|digitally (altered|created)|frontier (ai|model)|large language|neural|facial recognition/i;
-const MIN_RELEVANCE_WITHOUT_TITLE = 80;
+  /artificial intelligence|\bA\.?I\.?\b|algorithm|automated decision|deep ?fakes?|synthetic (media|images?|content|performer|voice)|machine learning|chat ?bots?|generative|digital replica|digitally (altered|created|manipulated)|frontier (ai|model)|large language|neural|facial recognition|content provenance|provenance (data|information)|materially deceptive|deceptive (audio|video|media|synthetic)|surveillance[- ](based )?pric|data cent(er|re)s?\b|\brobot/i;
+// Bump to re-run the sync on the next deploy (the filter changed).
+const SYNC_VERSION = 2;
 
 export const STAGE_LABEL: Record<AiBillStage, string> = {
   introduced: "Introduced",
@@ -92,9 +95,67 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 let running = false;
 
-async function syncState(): Promise<{ lastStartedAt: Date | null; lastOkAt: Date | null }> {
+async function syncState(): Promise<{ lastStartedAt: Date | null; lastOkAt: Date | null; detail: Record<string, any> | null }> {
   const [row] = await db.select().from(aiPolicySync).where(eq(aiPolicySync.id, "main")).limit(1);
-  return { lastStartedAt: row?.lastStartedAt ?? null, lastOkAt: row?.lastOkAt ?? null };
+  return { lastStartedAt: row?.lastStartedAt ?? null, lastOkAt: row?.lastOkAt ?? null, detail: (row?.detail as Record<string, any>) ?? null };
+}
+
+async function upsertBill(r: SearchPageResult, seenAt: Date, officialTitle?: string): Promise<void> {
+  const jurisdiction = r.state.toUpperCase();
+  const fed = jurisdiction === "US" ? federalParts(r.billNumber) : null;
+  const stage = stageFromAction(r.lastAction);
+  const title = officialTitle || r.title;
+  await db
+    .insert(aiPolicyBills)
+    .values({
+      legiscanBillId: r.legiscanBillId,
+      jurisdiction,
+      billNumber: r.billNumber,
+      title,
+      stage,
+      lastAction: r.lastAction,
+      lastActionDate: r.lastActionDate,
+      url: r.url,
+      relevance: r.relevance,
+      changeHash: r.changeHash,
+      congress: fed ? currentCongress() : null,
+      billType: fed?.type ?? null,
+      billNo: fed?.no ?? null,
+      lastSeenAt: seenAt,
+    })
+    .onConflictDoUpdate({
+      target: aiPolicyBills.legiscanBillId,
+      set: {
+        // Federal titles are replaced by Congress.gov's below; keep them.
+        title: jurisdiction === "US" ? sql`${aiPolicyBills.title}` : title,
+        lastAction: r.lastAction,
+        lastActionDate: r.lastActionDate,
+        url: r.url,
+        relevance: r.relevance,
+        lastSeenAt: seenAt,
+        updatedAt: seenAt,
+        // Federal stages come from Congress.gov below; keep them.
+        stage: jurisdiction === "US" ? sql`${aiPolicyBills.stage}` : stage,
+        changeHash: r.changeHash,
+        // A changed bill gets its sponsors re-read.
+        sponsorsSyncedAt: sql`case when ${aiPolicyBills.changeHash} is distinct from ${r.changeHash} then null else ${aiPolicyBills.sponsorsSyncedAt} end`,
+      },
+    });
+}
+
+/** Congress.gov's word on a federal bill whose LegiScan title doesn't say AI. */
+async function federalIsAi(r: SearchPageResult): Promise<{ ai: boolean; title?: string; untagged: boolean }> {
+  const fed = federalParts(r.billNumber);
+  if (!fed) return { ai: false, untagged: false };
+  const base = `/bill/${currentCongress()}/${fed.type}/${fed.no}`;
+  const detail = await congressGet(base);
+  const title: string | undefined = detail?.bill?.title ?? undefined;
+  if (title && AI_TITLE.test(title)) return { ai: true, title, untagged: false };
+  const subj = await congressGet(`${base}/subjects`, { limit: 250 });
+  const names: string[] = (subj?.subjects?.legislativeSubjects ?? []).map((x: any) => String(x?.name ?? ""));
+  if (names.some((n) => /artificial intelligence/i.test(n))) return { ai: true, title, untagged: false };
+  // CRS tags new bills weeks after introduction; an untagged bill is asked again next run.
+  return { ai: false, title, untagged: names.length === 0 };
 }
 
 export async function runAiPolicySync(reason: string): Promise<void> {
@@ -108,6 +169,11 @@ export async function runAiPolicySync(reason: string): Promise<void> {
       .insert(aiPolicySync)
       .values({ id: "main", lastStartedAt: startedAt })
       .onConflictDoUpdate({ target: aiPolicySync.id, set: { lastStartedAt: startedAt } });
+
+    const prev = (await syncState()).detail;
+    const prevRejected: Record<string, string> = (prev?.rejected as Record<string, string>) ?? {};
+    const rejected: Record<string, string> = {};
+    const toCheck: SearchPageResult[] = [];
 
     // 1) LegiScan search, every legislature, relevance order.
     let pages = 0;
@@ -129,51 +195,62 @@ export async function runAiPolicySync(reason: string): Promise<void> {
       for (const r of res.results) {
         seen++;
         if (!r.legiscanBillId || !r.state) continue;
-        if (!AI_TITLE.test(r.title) && r.relevance < MIN_RELEVANCE_WITHOUT_TITLE) continue;
-        kept++;
-        const jurisdiction = r.state.toUpperCase();
-        const fed = jurisdiction === "US" ? federalParts(r.billNumber) : null;
-        const stage = stageFromAction(r.lastAction);
-        await db
-          .insert(aiPolicyBills)
-          .values({
-            legiscanBillId: r.legiscanBillId,
-            jurisdiction,
-            billNumber: r.billNumber,
-            title: r.title,
-            stage,
-            lastAction: r.lastAction,
-            lastActionDate: r.lastActionDate,
-            url: r.url,
-            relevance: r.relevance,
-            changeHash: r.changeHash,
-            congress: fed ? currentCongress() : null,
-            billType: fed?.type ?? null,
-            billNo: fed?.no ?? null,
-            lastSeenAt: startedAt,
-          })
-          .onConflictDoUpdate({
-            target: aiPolicyBills.legiscanBillId,
-            set: {
-              title: r.title,
-              lastAction: r.lastAction,
-              lastActionDate: r.lastActionDate,
-              url: r.url,
-              relevance: r.relevance,
-              lastSeenAt: startedAt,
-              updatedAt: startedAt,
-              // Federal stages come from Congress.gov below; keep them.
-              stage: jurisdiction === "US" ? sql`${aiPolicyBills.stage}` : stage,
-              changeHash: r.changeHash,
-              // A changed bill gets its sponsors re-read.
-              sponsorsSyncedAt: sql`case when ${aiPolicyBills.changeHash} is distinct from ${r.changeHash} then null else ${aiPolicyBills.sponsorsSyncedAt} end`,
-            },
-          });
+        if (AI_TITLE.test(r.title)) {
+          kept++;
+          await upsertBill(r, startedAt);
+        } else if (r.state.toUpperCase() === "US" && federalParts(r.billNumber)) {
+          // Rejected before and unchanged since: no need to ask again.
+          if (prevRejected[r.legiscanBillId] && prevRejected[r.legiscanBillId] === (r.changeHash ?? "")) {
+            rejected[r.legiscanBillId] = r.changeHash ?? "";
+          } else {
+            toCheck.push(r);
+          }
+        }
       }
       if (page < Math.min(pageTotal, MAX_PAGES)) await sleep(700); // LegiScan asks for ≤ 2 requests a second
     }
-    Object.assign(detail, { pages, pageTotal, seen, kept, complete });
-    console.log(`${TAG} LegiScan: ${pages} page(s) of ${pageTotal}, ${seen} results, ${kept} AI bills kept`);
+    // 1b) Federal bills without "AI" in the title: ask Congress.gov.
+    let federalChecked = 0;
+    let federalKept = 0;
+    let federalCheckFailed = 0;
+    if (process.env.CONGRESS_API_KEY) {
+      for (const r of toCheck) {
+        try {
+          const v = await federalIsAi(r);
+          federalChecked++;
+          if (v.ai) {
+            federalKept++;
+            kept++;
+            await upsertBill(r, startedAt, v.title);
+          } else if (!v.untagged) {
+            rejected[r.legiscanBillId] = r.changeHash ?? "";
+          }
+        } catch (e) {
+          federalCheckFailed++;
+          if (federalCheckFailed <= 3) console.warn(`${TAG} Congress.gov check ${r.billNumber} failed:`, (e as Error)?.message);
+          // Not removed this run if we couldn't check it.
+          await db.update(aiPolicyBills).set({ lastSeenAt: startedAt }).where(eq(aiPolicyBills.legiscanBillId, r.legiscanBillId));
+        }
+        await sleep(150);
+      }
+    }
+
+    Object.assign(detail, {
+      // Only a complete run clears out bills the old filter kept.
+      version: complete && pages > 0 ? SYNC_VERSION : prev?.version ?? null,
+      pages,
+      pageTotal,
+      seen,
+      kept,
+      complete,
+      federalChecked,
+      federalKept,
+      federalCheckFailed,
+      rejected,
+    });
+    console.log(
+      `${TAG} LegiScan: ${pages} page(s) of ${pageTotal}, ${seen} results, ${kept} AI bills kept (${federalKept} of ${federalChecked} federal bills confirmed by Congress.gov)`,
+    );
 
     // Bills that dropped out of a complete search (session over, bill gone).
     if (complete && pages > 0) {
@@ -190,7 +267,7 @@ export async function runAiPolicySync(reason: string): Promise<void> {
       .set({ lastFinishedAt: finishedAt, lastOkAt: pages > 0 ? finishedAt : undefined, detail })
       .where(eq(aiPolicySync.id, "main"));
     scoreCache = null;
-    console.log(`${TAG} sync done in ${Math.round((finishedAt.getTime() - startedAt.getTime()) / 1000)}s`, JSON.stringify(detail));
+    console.log(`${TAG} sync done in ${Math.round((finishedAt.getTime() - startedAt.getTime()) / 1000)}s`, JSON.stringify({ ...detail, rejected: Object.keys(rejected).length }));
   } catch (e) {
     console.error(`${TAG} sync failed:`, e);
     await db.update(aiPolicySync).set({ lastFinishedAt: new Date(), detail: { ...detail, error: String((e as Error)?.message ?? e) } }).where(eq(aiPolicySync.id, "main")).catch(() => {});
@@ -292,11 +369,16 @@ export function startAiPolicyScheduler(): void {
   started = true;
   const check = async () => {
     try {
-      const { lastStartedAt, lastOkAt } = await syncState();
+      const { lastStartedAt, lastOkAt, detail } = await syncState();
       const now = Date.now();
-      const due = !lastOkAt || now - lastOkAt.getTime() > RUN_EVERY_MS;
-      const cooling = lastStartedAt && now - lastStartedAt.getTime() < RETRY_AFTER_MS;
-      if (due && !cooling) await runAiPolicySync(lastOkAt ? "weekly" : "first run");
+      const outdated = !!lastOkAt && detail?.version !== SYNC_VERSION;
+      const due = !lastOkAt || outdated || now - lastOkAt.getTime() > RUN_EVERY_MS;
+      // A filter change re-runs right away, but a run that failed since the
+      // last good one still waits RETRY_AFTER_MS before trying again.
+      const failedSince =
+        !!lastStartedAt && (!lastOkAt || lastStartedAt.getTime() > lastOkAt.getTime() || detail?.complete === false);
+      const cooling = (!outdated || failedSince) && !!lastStartedAt && now - lastStartedAt.getTime() < RETRY_AFTER_MS;
+      if (due && !cooling) await runAiPolicySync(!lastOkAt ? "first run" : outdated ? "filter updated" : "weekly");
     } catch (e) {
       // Most likely migration 0014 hasn't been run yet.
       console.warn(`${TAG} scheduler check failed:`, (e as Error)?.message);
