@@ -500,8 +500,50 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
+  // Deleting a firm removes everything the firm owns, in one transaction:
+  // first rows keyed by its briefs, contacts and portals, then every table with
+  // a client_id column (found at run time so new tables are covered), with
+  // tables that others reference going last, then the firm itself. Without
+  // this, client_modules and client_profiles block the delete (500), and
+  // tables without a foreign key would be left as orphans. User accounts stay;
+  // only their membership in the firm (client_users) goes.
   async deleteClient(id: string): Promise<void> {
-    await db.delete(clients).where(eq(clients.id, id));
+    await db.transaction(async (tx) => {
+      const byParent: Array<[string, string, string]> = [
+        ["brief_sources", "brief_id", "briefs"],
+        ["brief_views", "brief_id", "briefs"],
+        ["career_history", "contact_id", "contacts"],
+        ["contact_connections", "contact_id", "contacts"],
+        ["customer_portal_assignments", "portal_id", "client_portals"],
+        ["portal_conversations", "portal_id", "client_portals"],
+        ["portal_matter_access", "portal_id", "client_portals"],
+        ["portal_tracked_bills", "portal_id", "client_portals"],
+      ];
+      for (const [table, column, parent] of byParent) {
+        await tx.execute(sql`
+          delete from ${sql.identifier(table)}
+          where ${sql.identifier(column)}::text in (select id::text from ${sql.identifier(parent)} where client_id::text = ${id})
+        `);
+      }
+
+      const { rows } = await tx.execute(sql`
+        select c.table_name as name,
+          exists (
+            select 1 from pg_constraint k
+            where k.contype = 'f' and k.confrelid = format('public.%I', c.table_name)::regclass
+          ) as referenced
+        from information_schema.columns c
+        join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
+        where c.table_schema = 'public' and c.column_name = 'client_id' and t.table_type = 'BASE TABLE'
+      `);
+      const tables = (rows as Array<{ name: string; referenced: boolean }>).sort(
+        (a, b) => Number(a.referenced) - Number(b.referenced) || a.name.localeCompare(b.name),
+      );
+      for (const t of tables) {
+        await tx.execute(sql`delete from ${sql.identifier(t.name)} where client_id::text = ${id}`);
+      }
+      await tx.delete(clients).where(eq(clients.id, id));
+    });
   }
 
   async getRecentClients(limit = 5): Promise<Client[]> {
