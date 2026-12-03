@@ -288,11 +288,18 @@ async function congressGet(path: string, params: Record<string, string | number>
   return res.json();
 }
 
+/** "Sen. Cruz, Ted [R-TX]" → "Ted Cruz" (party and state are shown separately). */
+function plainName(full: string): string {
+  const n = full.replace(/^(Rep|Sen|Del|Resident Commissioner)\.\s+/, "").replace(/\s*\[[^\]]*\]\s*$/, "").trim();
+  const [last, first] = n.split(",").map((x) => x.trim());
+  return first ? `${first} ${last}` : n;
+}
+
 function toSponsor(p: any, role: AiBillSponsor["role"]): AiBillSponsor | null {
   if (!p?.bioguideId) return null;
   return {
     bioguideId: String(p.bioguideId),
-    name: String(p.fullName ?? `${p.firstName ?? ""} ${p.lastName ?? ""}`).replace(/^(Rep|Sen|Del|Resident Commissioner)\.\s+/, "").trim(),
+    name: plainName(String(p.fullName ?? `${p.firstName ?? ""} ${p.lastName ?? ""}`)),
     party: p.party ?? null,
     state: p.state ?? null,
     district: p.district != null ? Number(p.district) : null,
@@ -429,7 +436,7 @@ function toRow(b: AiPolicyBill): AiBillRow {
     lastActionDate: b.lastActionDate,
     url: b.url,
     congressUrl: congressUrl(b),
-    sponsor: sponsor ? `${sponsor.name}${sponsor.party ? ` (${sponsor.party}-${sponsor.state ?? ""})` : ""}` : null,
+    sponsor: sponsor ? `${plainName(sponsor.name)}${sponsor.party ? ` (${sponsor.party}-${sponsor.state ?? ""})` : ""}` : null,
     cosponsors: b.sponsors?.filter((s) => s.role === "cosponsor").length ?? 0,
   };
 }
@@ -495,7 +502,7 @@ export async function listAiBills(filter: { jurisdiction?: string; stage?: strin
   else if (j && j !== "ALL") bills = bills.filter((b) => b.jurisdiction === j);
   if (filter.stage && filter.stage in STAGE_LABEL) bills = bills.filter((b) => b.stage === filter.stage);
   const q = filter.q?.trim().toLowerCase();
-  if (q) bills = bills.filter((b) => `${billLabel(b)} ${b.title} ${b.sponsors?.map((s) => s.name).join(" ") ?? ""}`.toLowerCase().includes(q));
+  if (q) bills = bills.filter((b) => `${billLabel(b)} ${b.title} ${b.sponsors?.map((s) => `${s.name} ${plainName(s.name)}`).join(" ") ?? ""}`.toLowerCase().includes(q));
   const order: Record<AiBillStage, number> = { enacted: 0, passed: 1, advancing: 2, introduced: 3, stalled: 4 };
   bills.sort((a, b) => order[a.stage] - order[b.stage] || (b.lastActionDate ?? "").localeCompare(a.lastActionDate ?? ""));
   return { total: bills.length, rows: bills.slice(0, 300).map(toRow) };
