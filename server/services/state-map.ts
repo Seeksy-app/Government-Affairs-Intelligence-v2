@@ -54,32 +54,40 @@ function titleCase(s: string): string {
   return s.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase());
 }
 
+// FemaWebDisasterDeclarations has one row per declaration and answers in under
+// a second; DisasterDeclarationsSummaries has a row per county and took 12–16s
+// for a year, past our timeout on Render.
+const TYPE_CODE: Record<string, string> = { "Major Disaster": "DR", Emergency: "EM", "Fire Management": "FM" };
+
 async function fetchFemaYear(): Promise<Declaration[]> {
   const since = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString();
   const url =
-    "https://www.fema.gov/api/open/v2/DisasterDeclarationsSummaries" +
+    "https://www.fema.gov/api/open/v1/FemaWebDisasterDeclarations" +
     `?$filter=${encodeURIComponent(`declarationDate ge '${since}'`)}` +
-    "&$orderby=declarationDate%20desc&$top=10000" +
-    "&$select=femaDeclarationString,disasterNumber,state,declarationType,incidentType,declarationTitle,declarationDate";
-  const res = await fetch(url, { signal: AbortSignal.timeout(20_000), headers: { Accept: "application/json" } });
+    "&$top=1000" +
+    "&$select=disasterNumber,stateCode,declarationType,incidentType,disasterName,declarationDate,disasterPageUrl";
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(20_000),
+    headers: { Accept: "application/json", "User-Agent": "GovernmentAffairs.io state map" },
+  });
   if (!res.ok) throw new Error(`OpenFEMA ${res.status}`);
-  const json = (await res.json()) as { DisasterDeclarationsSummaries?: any[] };
-  // The feed has one row per county; keep one per declaration.
+  const json = (await res.json()) as { FemaWebDisasterDeclarations?: any[] };
   const seen = new Map<string, Declaration>();
-  for (const d of json.DisasterDeclarationsSummaries ?? []) {
-    const code = stateCode(d.state);
+  for (const d of json.FemaWebDisasterDeclarations ?? []) {
+    const code = stateCode(d.stateCode);
     if (!code) continue;
-    const id = String(d.femaDeclarationString ?? `${d.declarationType}-${d.disasterNumber}-${code}`);
+    const type = TYPE_CODE[d.declarationType] ?? String(d.declarationType ?? "");
+    const id = `${type}-${d.disasterNumber}-${code}`;
     if (seen.has(id)) continue;
     seen.set(id, {
       id,
       state: code,
-      type: d.declarationType,
-      typeLabel: TYPE_LABEL[d.declarationType] ?? "Declaration",
+      type,
+      typeLabel: TYPE_LABEL[type] ?? String(d.declarationType ?? "Declaration"),
       incident: String(d.incidentType ?? ""),
-      title: titleCase(String(d.declarationTitle ?? d.incidentType ?? "Disaster")),
+      title: titleCase(String(d.disasterName ?? d.incidentType ?? "Disaster")),
       date: String(d.declarationDate ?? "").slice(0, 10),
-      url: `https://www.fema.gov/disaster/${d.disasterNumber}`,
+      url: String(d.disasterPageUrl ?? `https://www.fema.gov/disaster/${d.disasterNumber}`),
     });
   }
   return Array.from(seen.values());
