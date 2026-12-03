@@ -305,8 +305,8 @@ function StafferCard({
         </div>
       </div>
       {where && (
-        <p className="mt-3 flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-          <MemberPhoto url={member ? memberPhotos[member] : null} name={member} />
+        <p className="mt-3 flex min-w-0 items-center gap-2.5 text-sm text-muted-foreground">
+          <MemberPhoto url={member ? memberPhotos[member] : null} name={member} className="h-9 w-9" iconClassName="h-4 w-4" />
           <span className="truncate">{where}</span>
         </p>
       )}
@@ -419,6 +419,15 @@ export default function StaffersPage() {
     const params = new URLSearchParams(urlSearch);
     const id = Number(params.get("staffer"));
     const q = params.get("q")?.trim();
+    // /staffers?state=TX (State map → Hill staff) opens the directory filtered to that state.
+    const st = params.get("state")?.trim().toUpperCase();
+    if (st && /^[A-Z]{2}$/.test(st) && !q && !(Number.isInteger(id) && id > 0)) {
+      setActiveTab("legistorm");
+      setLsState(st);
+      setLsPage(0);
+      window.history.replaceState(null, "", window.location.pathname);
+      return;
+    }
     if (Number.isInteger(id) && id > 0) {
       setActiveTab("legistorm");
       setLsSelectedId(id);
@@ -1497,12 +1506,12 @@ export default function StaffersPage() {
                 {lsStafferDetail.currentMemberName && (
                   <div>
                     <p className="text-sm font-medium text-muted-foreground">Member</p>
-                    <div className="mt-1 flex items-center gap-2.5">
+                    <div className="mt-1 flex items-center gap-3">
                       <MemberPhoto
                         url={memberPhotos[lsStafferDetail.currentMemberName]}
                         name={lsStafferDetail.currentMemberName}
-                        className="h-10 w-10"
-                        iconClassName="h-4 w-4 text-muted-foreground"
+                        className="h-14 w-14"
+                        iconClassName="h-5 w-5 text-muted-foreground"
                       />
                       <p className="text-sm">{lsStafferDetail.currentMemberName}</p>
                     </div>
@@ -1915,12 +1924,12 @@ export default function StaffersPage() {
                     Current Position
                   </h4>
                   {selectedVetStaffer.currentMemberName && (
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-3">
                       <MemberPhoto
                         url={memberPhotos[selectedVetStaffer.currentMemberName]}
                         name={selectedVetStaffer.currentMemberName}
-                        className="h-10 w-10"
-                        iconClassName="h-4 w-4 text-muted-foreground"
+                        className="h-14 w-14"
+                        iconClassName="h-5 w-5 text-muted-foreground"
                       />
                       <span className="text-sm">Office of {selectedVetStaffer.currentMemberName}</span>
                     </div>

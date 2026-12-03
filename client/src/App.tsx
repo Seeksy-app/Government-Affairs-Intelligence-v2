@@ -54,6 +54,7 @@ import CongressionalSchedulesPage from "@/pages/congressional-schedules";
 import PowerSearchPage from "@/pages/power-search";
 import RankTrackingPage from "@/pages/rank-tracking";
 import BillMappingPage from "@/pages/bill-mapping";
+import StateMapPage from "@/pages/state-map";
 import StrategyBoardPage from "@/pages/strategy-board";
 import SportsPage from "@/pages/sports";
 import ModulesPage from "@/pages/modules";
@@ -117,6 +118,7 @@ function AuthenticatedRouter() {
       <Route path="/matters/:id" component={MatterDetailPage} />
       <Route path="/bills" component={BillTrackingPage} />
       <Route path="/bill-mapping" component={BillMappingPage} />
+      <Route path="/states" component={StateMapPage} />
       <Route path="/predictions" component={PredictionsPage} />
       <Route path="/social" component={SocialTrackingPage} />
       <Route path="/influencers" component={InfluencerTrackingPage} />

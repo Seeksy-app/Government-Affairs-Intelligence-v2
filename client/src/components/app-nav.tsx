@@ -18,6 +18,7 @@ import {
   Lock,
   LogOut,
   MapPin,
+  Map as MapIcon,
   Megaphone,
   MonitorPlay,
   Newspaper,
@@ -124,6 +125,7 @@ const CLIENT_GROUPS: RailGroup[] = [
         icon: ScrollText,
         pages: [
           page("Tracked Bills", "/bills", ScrollText, "bills"),
+          page("State Map", "/states", MapIcon, "states"),
           page("Bill Mapping", "/bill-mapping", MapPin, "bill-mapping"),
         ],
       },
