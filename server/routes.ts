@@ -11122,6 +11122,33 @@ Format your response with clear headers and bullet points. Be specific and data-
     }
   });
 
+  // GET /api/state-map — one summary per state for the State map (delegation,
+  // Hill staff, the firm's bills and contacts, FEMA declarations, alerts).
+  app.get("/api/state-map", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = await getClientId(req);
+      const { getStateMap } = await import("./services/state-map");
+      res.json(await getStateMap(clientId ?? null));
+    } catch (err: any) {
+      console.error("GET /api/state-map error:", err);
+      res.status(500).json({ message: "The state map is unavailable right now." });
+    }
+  });
+
+  // GET /api/state-map/:code — everything on one state, for the side panel.
+  app.get("/api/state-map/:code", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = await getClientId(req);
+      const { getStateDetail } = await import("./services/state-map");
+      const detail = await getStateDetail(clientId ?? null, String(req.params.code));
+      if (!detail) return res.status(404).json({ message: "Unknown state." });
+      res.json(detail);
+    } catch (err: any) {
+      console.error("GET /api/state-map/:code error:", err);
+      res.status(500).json({ message: "That state is unavailable right now." });
+    }
+  });
+
   // ─── Government Press Releases — List ────────────────────────────────────
   // GET /api/government-press/releases
   // Limited to the agencies in the firm's client profile. Only a firm with no
