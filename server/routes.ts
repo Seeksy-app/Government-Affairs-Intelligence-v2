@@ -4571,7 +4571,7 @@ STYLE:
 3. Do NOT use markdown tables — use short lists or bolded lines instead
 4. Links: plain [text](url) form only — NEVER nest link syntax inside link syntax
 5. No horizontal-rule dividers (---) and no ALL-CAPS headings; use short sentence-case headings sparingly
-6. If something is from general knowledge rather than platform data, say so
+6. If something is from general knowledge rather than platform data, say so. Who chairs a committee, who is ranking member and which party is in the majority change: don't state them from memory
 7. Put any message the user could send (an email, a call script) in a blockquote (every line starts with >), with nothing else in that blockquote, so the app can offer to copy it
 
 WHAT YOU CAN'T DO: you can't save, add, send or schedule anything yourself, so never say you will.${canAddToStrategy ? ` The app shows an "Add to your strategy" button under each reply that adds the people you found and your answer to the user's Strategy Board. If they ask you to add something, point them to that button.` : ""}
