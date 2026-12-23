@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
 import { Link, useLocation } from "wouter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,8 @@ import {
   MapPin,
   Briefcase,
   ArrowRight,
+  Check,
+  Copy,
   Info
 } from "lucide-react";
 
@@ -33,11 +36,13 @@ interface ParsedStaffer {
 // Real directory rows returned by the backend's search_staffer_directory tool.
 export interface DirectoryStaffer {
   id: string;
+  legistormId: string;
   fullName: string;
   title: string | null;
   office: string | null;
   memberName: string | null;
   chamber: string | null;
+  party: string | null;
   state: string | null;
   email: string | null;
   isCurrentStaff: boolean | null;
@@ -155,13 +160,11 @@ function generateQuickActions(entities: ParsedEntities): QuickAction[] {
   return actions;
 }
 
+/** "Alessandra I. Purnell" → AP: first and last name, not the middle initial. */
 function getInitials(name: string): string {
-  return name
-    .split(' ')
-    .map(n => n[0])
-    .join('')
-    .substring(0, 2)
-    .toUpperCase();
+  const words = name.replace(/,?\s+(Jr|Sr|II|III|IV)\.?$/i, "").trim().split(/\s+/);
+  const last = words.length > 1 ? words[words.length - 1][0] : "";
+  return `${words[0]?.[0] ?? ""}${last}`.toUpperCase();
 }
 
 function StafferCard({ staffer }: { staffer: ParsedStaffer }) {
@@ -426,168 +429,83 @@ function SuggestedFollowUps({ entities, onFollowUp }: {
   );
 }
 
-function renderInlineContent(text: string, entities: ParsedEntities, keyPrefix: string = "") {
-  const parts: JSX.Element[] = [];
-  
-  // Markdown links first so their URLs aren't split out by the bare-URL branch.
-  const combinedPattern = /(\[[^\]]+\]\(https?:\/\/[^)\s]+\)|\*\*[^*]+\*\*|https?:\/\/[^\s<>)\]]+)/g;
-  let lastIndex = 0;
-  let match;
-  let partIndex = 0;
-
-  while ((match = combinedPattern.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      parts.push(<span key={`${keyPrefix}-text-${partIndex++}`}>{text.slice(lastIndex, match.index)}</span>);
-    }
-
-    const matchedText = match[0];
-
-    const mdLink = matchedText.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
-    if (mdLink) {
-      parts.push(
-        <a
-          key={`${keyPrefix}-mdlink-${partIndex++}`}
-          href={mdLink[2]}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-primary hover:underline inline-flex items-center gap-1"
-          data-testid={`link-md-${partIndex}`}
-        >
-          {mdLink[1]}
-          <ExternalLink className="h-3 w-3 inline" />
-        </a>
-      );
-    } else if (matchedText.startsWith('**') && matchedText.endsWith('**')) {
-      // Bold text stays bold — no name-links. (They used to route to
-      // /network?search=…, which ignores the param: a dead link.)
-      const innerText = matchedText.slice(2, -2);
-      parts.push(<strong key={`${keyPrefix}-bold-${partIndex++}`}>{innerText}</strong>);
-    } else if (matchedText.startsWith('http')) {
-      let displayName = "Link";
-      try {
-        const url = new URL(matchedText);
-        displayName = url.hostname.replace('www.', '');
-      } catch { }
-      
-      parts.push(
-        <a
-          key={`${keyPrefix}-url-${partIndex++}`}
-          href={matchedText}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-primary hover:underline inline-flex items-center gap-1"
-          data-testid={`link-url-${partIndex}`}
-        >
-          {displayName}
-          <ExternalLink className="h-3 w-3 inline" />
-        </a>
-      );
-    }
-    
-    lastIndex = match.index + matchedText.length;
-  }
-  
-  if (lastIndex < text.length) {
-    parts.push(<span key={`${keyPrefix}-text-${partIndex++}`}>{text.slice(lastIndex)}</span>);
-  }
-  
-  return parts.length > 0 ? parts : [<span key={`${keyPrefix}-empty`}>{text}</span>];
+/** Smooth out how models write markdown before it's rendered. */
+function tidyMarkdown(content: string): string {
+  return content
+    .split("\n")
+    .map((line) => {
+      // Divider lines (---, ***): dropped. Right under text, "---" would also
+      // turn that text into a heading.
+      if (/^\s*(>\s*)*([-*_]\s*){2,}$/.test(line)) return line.trimStart().startsWith(">") ? ">" : "";
+      return line
+        .replace(/^(\s*(?:>\s*)*)•\s*/, "$1- ")
+        // Bare links read better as the site's name.
+        .replace(/(^|[\s(])(https?:\/\/[^\s<>)\]]*[^\s<>)\].,;:!?])/g, (whole, before, url) => {
+          try {
+            return `${before}[${new URL(url).hostname.replace(/^www\./, "")}](${url})`;
+          } catch {
+            return whole;
+          }
+        })
+        // Keep single line breaks (name / title / email on their own lines).
+        .replace(/(\S)\s*$/, "$1  ");
+    })
+    .join("\n");
 }
 
-function EnhancedMarkdown({ content, entities }: { content: string; entities: ParsedEntities }) {
-  const lines = content.split('\n');
-  let inList = false;
-  const elements: JSX.Element[] = [];
-  let listItems: JSX.Element[] = [];
-  
-  const flushList = (i: number) => {
-    if (inList && listItems.length > 0) {
-      elements.push(
-        <ul key={`ul-flush-${i}`} className="list-disc list-inside my-2 space-y-1">
-          {listItems}
-        </ul>
-      );
-      listItems = [];
-      inList = false;
+/** A message the user can send: set apart, with a Copy button. */
+function QuotedMessage({ children }: { children?: ReactNode }) {
+  const textRef = useRef<HTMLDivElement>(null);
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(textRef.current?.innerText.trim() ?? "");
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* clipboard blocked: the text can still be selected */
     }
   };
-
-  lines.forEach((line, i) => {
-    const trimmedLine = line.trim();
-
-    // Horizontal rules / stray divider lines (---, --, ***, "* --") → thin rule.
-    // Without this, "-"-led divider lines render as bullet items reading "--".
-    if (/^[*\s]*[-_*]{2,}[*\s]*$/.test(trimmedLine) && !/[a-zA-Z0-9]/.test(trimmedLine)) {
-      flushList(i);
-      elements.push(<hr key={`hr-${i}`} className="my-3 border-border/60" />);
-      return;
-    }
-
-    // Markdown headings (#, ##, ###...) → styled heading line.
-    const heading = trimmedLine.match(/^#{1,4}\s+(.*)$/);
-    if (heading) {
-      flushList(i);
-      elements.push(
-        <h4 key={`h-${i}`} className="font-semibold text-sm mt-3 mb-1.5">
-          {renderInlineContent(heading[1], entities, `h-${i}`)}
-        </h4>
-      );
-      return;
-    }
-
-    if (trimmedLine.startsWith('-') || trimmedLine.startsWith('•')) {
-      if (!inList) {
-        inList = true;
-        listItems = [];
-      }
-      const itemContent = trimmedLine.replace(/^[-•]\s*/, '');
-      listItems.push(
-        <li key={`li-${i}`} className="mb-1">
-          {renderInlineContent(itemContent, entities, `li-${i}`)}
-        </li>
-      );
-    } else {
-      if (inList && listItems.length > 0) {
-        elements.push(
-          <ul key={`ul-${i}`} className="list-disc list-inside my-2 space-y-1">
-            {listItems}
-          </ul>
-        );
-        listItems = [];
-        inList = false;
-      }
-      
-      if (trimmedLine.match(/^\d+\.\s/)) {
-        const itemContent = trimmedLine.replace(/^\d+\.\s*/, '');
-        elements.push(
-          <p key={`num-${i}`} className="mb-2 font-medium">
-            {renderInlineContent(trimmedLine.match(/^\d+\./)?.[0] + ' ', entities, `num-prefix-${i}`)}
-            {renderInlineContent(itemContent, entities, `num-${i}`)}
-          </p>
-        );
-      } else if (trimmedLine === '') {
-        elements.push(<div key={`br-${i}`} className="h-2" />);
-      } else {
-        elements.push(
-          <p key={`p-${i}`} className="mb-2 last:mb-0">
-            {renderInlineContent(line, entities, `p-${i}`)}
-          </p>
-        );
-      }
-    }
-  });
-  
-  if (inList && listItems.length > 0) {
-    elements.push(
-      <ul key="ul-final" className="list-disc list-inside my-2 space-y-1">
-        {listItems}
-      </ul>
-    );
-  }
-  
   return (
-    <div className="prose prose-sm dark:prose-invert max-w-none text-sm">
-      {elements}
+    <div className="my-3 rounded-lg border bg-card p-3" data-testid="quoted-message">
+      <div ref={textRef}>{children}</div>
+      <Button type="button" size="sm" variant="outline" className="mt-3 h-7 text-xs" onClick={copy}>
+        {copied ? <Check className="mr-1 h-3 w-3" /> : <Copy className="mr-1 h-3 w-3" />}
+        {copied ? "Copied" : "Copy"}
+      </Button>
+    </div>
+  );
+}
+
+const Heading = ({ children }: { children?: ReactNode }) => (
+  <h4 className="mb-1 mt-4 text-[15px] font-semibold leading-snug first:mt-0">{children}</h4>
+);
+
+const MARKDOWN: Components = {
+  h1: Heading,
+  h2: Heading,
+  h3: Heading,
+  h4: Heading,
+  h5: Heading,
+  h6: Heading,
+  p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
+  ul: ({ children }) => <ul className="mb-2 list-disc space-y-1 pl-5 last:mb-0">{children}</ul>,
+  ol: ({ children, start }) => <ol start={start} className="mb-2 list-decimal space-y-1.5 pl-5 last:mb-0">{children}</ol>,
+  li: ({ children }) => <li className="[&>p]:mb-1">{children}</li>,
+  blockquote: ({ children }) => <QuotedMessage>{children}</QuotedMessage>,
+  a: ({ children, href }) => (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+      {children}
+      <ExternalLink className="ml-1 inline h-3 w-3" aria-hidden />
+    </a>
+  ),
+};
+
+/** An assistant answer's text, also used where a saved answer is shown. */
+export function AssistantMarkdown({ content }: { content: string }) {
+  return (
+    <div className="text-sm leading-relaxed [overflow-wrap:anywhere]">
+      <ReactMarkdown components={MARKDOWN}>{tidyMarkdown(content)}</ReactMarkdown>
     </div>
   );
 }
@@ -601,7 +519,7 @@ export function AIMessageRenderer({ content, onFollowUp, staffers }: AIMessageRe
   
   return (
     <div className="space-y-4" data-testid="ai-message-renderer">
-      <EnhancedMarkdown content={content} entities={entities} />
+      <AssistantMarkdown content={content} />
       
       {entities.staffers.length > 0 && (
         <div className="mt-4" data-testid="staffers-section">

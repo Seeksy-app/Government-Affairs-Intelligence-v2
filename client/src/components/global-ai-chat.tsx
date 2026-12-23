@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -11,6 +12,8 @@ import { Badge } from "@/components/ui/badge";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { AIMessageRenderer, type DirectoryStaffer } from "@/components/ai-message-renderer";
+import { AddToStrategy } from "@/components/add-to-strategy";
+import { strategyContext } from "@/lib/strategy";
 import type { ClientPortal } from "@shared/schema";
 
 interface ChatMessage {
@@ -57,6 +60,8 @@ export function openAIChat(prefillMessage?: string) {
 // (openAIChat), so the button here only shows on smaller screens.
 export function GlobalAIChat() {
   const { toast } = useToast();
+  const [location] = useLocation();
+  const onStrategyPage = location === "/strategy";
   const [isOpen, setIsOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -113,10 +118,15 @@ export function GlobalAIChat() {
 
   const chatMutation = useMutation({
     mutationFn: async (message: string) => {
+      // By now the new question is usually the last message on screen; it goes
+      // in `message`, so don't send it a second time in the history.
+      const last = chatMessages[chatMessages.length - 1];
+      const history = last?.role === "user" && last.content === message ? chatMessages.slice(0, -1) : chatMessages;
       const res = await apiRequest("POST", "/api/research/chat", { 
         message, 
-        context: "",
-        history: chatMessages,
+        context: onStrategyPage ? await strategyContext() : "",
+        history,
+        canAddToStrategy: true,
         provider: selectedProvider === "auto" ? undefined : selectedProvider 
       });
       return res.json();
@@ -315,18 +325,27 @@ export function GlobalAIChat() {
                             />
                           </div>
                         )}
-                        {msg.role === "assistant" && portals.length > 0 && (
-                          <div className="flex gap-1 px-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
-                              onClick={() => handleSaveToPortal(msg)}
-                              data-testid={`button-save-to-portal-${i}`}
-                            >
-                              <Save className="w-3 h-3 mr-1" />
-                              Save to Portal
-                            </Button>
+                        {msg.role === "assistant" && (
+                          <div className="flex flex-wrap items-center gap-2 px-1 pt-1">
+                            <AddToStrategy
+                              question={chatMessages[i - 1]?.content ?? "Research assistant answer"}
+                              answer={msg.content}
+                              staffers={msg.staffers ?? []}
+                              prominent={onStrategyPage}
+                              onView={() => setIsOpen(false)}
+                            />
+                            {portals.length > 0 && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-8 text-muted-foreground hover:text-foreground"
+                                onClick={() => handleSaveToPortal(msg)}
+                                data-testid={`button-save-to-portal-${i}`}
+                              >
+                                <Save className="mr-1.5 h-3.5 w-3.5" />
+                                Save to Portal
+                              </Button>
+                            )}
                           </div>
                         )}
                       </div>

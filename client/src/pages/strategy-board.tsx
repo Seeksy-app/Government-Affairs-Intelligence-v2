@@ -36,6 +36,8 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { Link } from "wouter";
 import { openAIChat } from "@/components/global-ai-chat";
+import { AssistantMarkdown } from "@/components/ai-message-renderer";
+import { SELECTED_BOARD_KEY, onShowBoard, useBoardCards, useBoards } from "@/lib/strategy";
 import { friendlyError } from "@/lib/api-errors";
 import { trackedBillLabel, trackedBillUrl } from "@shared/bill-label";
 import type { ReactNode } from "react";
@@ -479,30 +481,10 @@ function AccessMappingBoard() {
 
 const KANBAN_STAGES = ["Identify", "Research", "Outreach", "In Progress", "Connected"];
 const OUTREACH_STAGES = ["Outreach", "In Progress"];
-const SELECTED_BOARD_KEY = "strategy-selected-board";
 
-// Shared by the page header (counts) and the pipeline, so both read one cache.
-async function fetchBoards(): Promise<StrategyBoard[]> {
-  const res = await fetch("/api/strategy/boards", { credentials: "include" });
-  if (!res.ok) throw new Error(`${res.status}: Failed to fetch boards`);
-  return res.json();
-}
-async function fetchCards(boardId: string): Promise<StrategyCard[]> {
-  const res = await fetch(`/api/strategy/boards/${boardId}/cards`, { credentials: "include" });
-  if (!res.ok) throw new Error(`${res.status}: Failed to fetch cards`);
-  return res.json();
-}
-function useBoards() {
-  return useQuery<StrategyBoard[]>({ queryKey: ["/api/strategy/boards"], queryFn: fetchBoards, staleTime: 10000 });
-}
-function useBoardCards(boardId: string | null) {
-  return useQuery<StrategyCard[]>({
-    queryKey: ["/api/strategy/boards", boardId, "cards"],
-    queryFn: () => fetchCards(boardId!),
-    enabled: !!boardId,
-    staleTime: 5000,
-  });
-}
+/** Notes on one line for a card's preview, without markdown marks. */
+const plainNotes = (notes: string) =>
+  notes.replace(/^\s*([-*_]\s*){3,}$/gm, "").replace(/^\s*(#{1,6}\s+|>\s?|[-*•]\s+)/gm, "").replace(/\*\*|__/g, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\s+/g, " ").trim();
 
 function PipelineSkeleton() {
   return (
@@ -619,6 +601,7 @@ function StrategyKanbanBoard({
   const [dragCard, setDragCard] = useState<string | null>(null);
   const [addingKeyword, setAddingKeyword] = useState(false);
   const [newKeyword, setNewKeyword] = useState("");
+  const [openCard, setOpenCard] = useState<StrategyCard | null>(null);
 
   const { data: boards, error: boardsError, refetch: refetchBoards } = useBoards();
   const { data: cards, error: cardsError, refetch: refetchCards } = useBoardCards(selectedBoardId);
@@ -873,6 +856,15 @@ function StrategyKanbanBoard({
         </DialogContent>
       </Dialog>
 
+      <Dialog open={!!openCard} onOpenChange={(open) => { if (!open) setOpenCard(null); }}>
+        <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="pr-6 text-left leading-snug">{openCard?.entityName}</DialogTitle>
+          </DialogHeader>
+          <AssistantMarkdown content={openCard?.notes ?? ""} />
+        </DialogContent>
+      </Dialog>
+
       {boardsError && !boards ? (
         <LoadError what="your strategies" onRetry={() => refetchBoards()} />
       ) : !boards ? (
@@ -1059,7 +1051,15 @@ function StrategyKanbanBoard({
                           </p>
                         )}
                         {card.notes && (
-                          <p className="mt-2 line-clamp-3 border-l-2 border-primary/30 pl-2 text-xs text-muted-foreground">{card.notes}</p>
+                          <button
+                            type="button"
+                            className="mt-2 block w-full border-l-2 border-primary/30 pl-2 text-left text-xs text-muted-foreground hover:text-foreground"
+                            onClick={() => setOpenCard(card)}
+                            aria-label={`Read the notes on ${card.entityName}`}
+                            data-testid={`button-read-notes-${card.id}`}
+                          >
+                            <span className="line-clamp-3">{plainNotes(card.notes)}</span>
+                          </button>
                         )}
                         {(card.entityType !== "staffer" || card.priority === "high" || card.priority === "critical") && (
                           <div className="mt-2 flex flex-wrap gap-1">
@@ -2185,6 +2185,16 @@ export default function StrategyBoardPage() {
       /* private mode */
     }
   }, [selectedBoardId]);
+
+  // "View it" in the Research assistant, after adding to a strategy.
+  useEffect(
+    () =>
+      onShowBoard((boardId) => {
+        setSelectedBoardId(boardId);
+        setActiveView("kanban");
+      }),
+    [],
+  );
 
   const { data: boards } = useBoards();
   const boardExists = !!selectedBoardId && !!boards?.some((b) => b.id === selectedBoardId);

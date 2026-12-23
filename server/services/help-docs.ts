@@ -164,6 +164,8 @@ Want something shorter for a client's phone? Use **Make a card** on the answer.`
         summary: "Quick questions and staff lookups from any page.",
         content: `Open **Research assistant** from the top bar, or **Ask a question** on Today. It answers quick questions and can search the congressional staff directory: ask "who handles veterans issues for Senator X?" and you'll get staff cards with email and a LinkedIn search.
 
+Under each answer, **Add to your strategy** puts the people it found, and the answer itself, on a strategy in your Strategy Board. You choose which strategy and who to add; everything lands in **Identify**. Nothing is added until you click.
+
 For a cited answer you can share with a client, use **Should I be worried?** instead.`,
       },
       {
