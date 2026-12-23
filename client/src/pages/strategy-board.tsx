@@ -644,7 +644,6 @@ function StrategyKanbanBoard({
       // puts the previous one back.
       await queryClient.invalidateQueries({ queryKey: ["/api/strategy/boards"] });
       setSelectedBoardId(board.id);
-      setShowNewBoard(false);
       setNewBoardName("");
       setNewBoardDesc("");
       setNewBoardKeywords("");
@@ -910,7 +909,13 @@ function StrategyKanbanBoard({
               />
               <p className="text-xs text-muted-foreground mt-1">Comma-separated keywords to help find related bills and staffers</p>
             </div>
-            <Button onClick={() => createBoardMutation.mutate()} disabled={!newBoardName || createBoardMutation.isPending} data-testid="button-create-board">
+            <Button
+              // Here, not in the mutation: skipped once this view is gone, so a
+              // slow create can't close a dialog opened later.
+              onClick={() => createBoardMutation.mutate(undefined, { onSuccess: () => setShowNewBoard(false) })}
+              disabled={!newBoardName || createBoardMutation.isPending}
+              data-testid="button-create-board"
+            >
               Create Board
             </Button>
           </div>

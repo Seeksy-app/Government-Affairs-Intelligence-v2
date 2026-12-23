@@ -22,7 +22,7 @@ import {
 export function CapitolCalendar() {
   const chamber = readChamber();
   const calendar = useQuery<CongressionalCalendar>({ queryKey: ["/api/congress/schedule/calendar"] });
-  const { data, isLoading, refetch } = useQuery<{ meetings: CommitteeMeeting[]; stale: boolean }>({
+  const { data, isLoading, isError, refetch } = useQuery<{ meetings: CommitteeMeeting[]; stale: boolean }>({
     queryKey: ["/api/congress/schedule/committee-meetings", chamber],
     queryFn: () => fetchMeetingsWithStatus(chamber),
     staleTime: MEETINGS_REFRESH_MS,
@@ -77,7 +77,7 @@ export function CapitolCalendar() {
             ))}
           </ul>
         )}
-        {data?.stale && <p className="mt-2 text-[12px] text-muted-foreground">Congress.gov isn't answering. This is the last copy we loaded.</p>}
+        {data && (data.stale || isError) && <p className="mt-2 text-[12px] text-muted-foreground">Congress.gov isn't answering. This is the last copy we loaded.</p>}
       </div>
     </Panel>
   );
