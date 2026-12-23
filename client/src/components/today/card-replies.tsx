@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import { Check, MessageCircleQuestion } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { Panel, PanelHead } from "@/components/workspace";
 
 interface UnseenReply {
   id: string;
@@ -25,12 +26,12 @@ export function CardReplies() {
   });
   if (!data?.length) return null;
   return (
-    <section className="mb-6 rounded-xl border border-primary/30 bg-primary/[0.04] p-4" data-testid="section-card-replies">
-      <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-primary">Client replies</p>
-      <ul className="space-y-2">
+    <Panel testId="section-card-replies" className="border-primary/40">
+      <PanelHead title="Client replies" />
+      <ul className="space-y-2.5 px-[17px] py-[14px]">
         {data.slice(0, 4).map((r) => (
           <li key={r.id}>
-            <Link href={`/cards/${r.cardId}`} className="group flex items-start gap-2.5 text-sm">
+            <Link href={`/cards/${r.cardId}`} className="group flex items-start gap-2.5 text-[13px]">
               {r.kind === "question" ? (
                 <MessageCircleQuestion className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
               ) : (
@@ -47,6 +48,6 @@ export function CardReplies() {
           </li>
         ))}
       </ul>
-    </section>
+    </Panel>
   );
 }

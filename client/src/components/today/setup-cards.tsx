@@ -15,16 +15,16 @@ export function suggestedQuestion(c: FirmClient): string {
 export function SetupInvite() {
   return (
     <div
-      className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#078ACB]/30 bg-[#078ACB]/[0.05] px-5 py-4"
+      className="flex items-center justify-between gap-3.5 rounded-[7px] border border-[#cfdae4] bg-[#f9fbfc] px-4 py-[13px] dark:border-border dark:bg-card max-[760px]:flex-col max-[760px]:items-start"
       data-testid="card-setup-invite"
     >
       <div className="min-w-0">
-        <p className="font-semibold">Tailor this page to your practice</p>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-[13px] font-bold">Tailor this page to your practice</p>
+        <p className="text-[12px] text-muted-foreground">
           About ten minutes: your clients, what never to say about them, and what belongs on Today.
         </p>
       </div>
-      <Button asChild className="bg-[#078ACB] text-white hover:bg-[#0679b0]">
+      <Button asChild variant="outline" className="shrink-0 text-[13px]">
         <Link href="/onboarding">
           Start setup <ArrowRight className="h-4 w-4" />
         </Link>
@@ -39,7 +39,7 @@ export function WelcomeCard({ clients, onDismiss }: { clients: FirmClient[]; onD
   const ask = useAskBrief();
   return (
     <div
-      className="relative mb-6 overflow-hidden rounded-xl border bg-card p-5 shadow-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-2"
+      className="relative overflow-hidden rounded-lg border bg-card p-5 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-2"
       data-testid="card-welcome"
     >
       <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-[#078ACB]" />
@@ -90,7 +90,7 @@ export function GetAhead({ clients }: { clients: FirmClient[] }) {
   const eager = clients.filter((c) => c.proactive === "yes").slice(0, 4);
   if (eager.length === 0) return null;
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2" data-testid="get-ahead">
+    <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="get-ahead">
       <span className="text-xs font-semibold text-muted-foreground">Get ahead of it:</span>
       {eager.map((c) => (
         <button
@@ -98,7 +98,7 @@ export function GetAhead({ clients }: { clients: FirmClient[] }) {
           type="button"
           disabled={ask.isPending}
           onClick={() => ask.mutate({ question: suggestedQuestion(c), firmClientId: c.id })}
-          className="inline-flex items-center gap-1.5 rounded-full border border-[#078ACB]/40 bg-[#078ACB]/[0.06] px-3 py-1 text-xs font-semibold text-[#078ACB] transition-colors hover:bg-[#078ACB]/[0.12] disabled:opacity-60 dark:text-[#6CC3EE]"
+          className="inline-flex items-center gap-1.5 rounded-md border border-[#c9ddeb] bg-card px-2.5 py-1.5 text-left text-[12px] font-semibold text-primary transition-colors hover:bg-primary/5 disabled:opacity-60 dark:border-border"
           data-testid={`get-ahead-${c.id}`}
         >
           {ask.isPending && ask.variables?.firmClientId === c.id && <Loader2 className="h-3 w-3 animate-spin" />}

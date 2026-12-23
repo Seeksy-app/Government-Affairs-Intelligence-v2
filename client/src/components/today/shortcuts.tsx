@@ -1,4 +1,3 @@
-import { Icon3D, type Icon3DName } from "@/components/icon-3d";
 import { useState } from "react";
 import { Link } from "wouter";
 import { useMutation } from "@tanstack/react-query";
@@ -12,7 +11,6 @@ import {
   MapPin,
   Megaphone,
   Newspaper,
-  Pencil,
   ScrollText,
   Share2,
   Target,
@@ -22,30 +20,31 @@ import {
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Panel, PanelHead, TEXT_LINK } from "@/components/workspace";
 import { useFirmSetup } from "@/hooks/use-firm-setup";
 import { MAX_SHORTCUTS } from "@shared/onboarding";
 
 // Pages a firm can pin to Today. Keys are stored in client_profiles.onboarding.shortcuts.
-const SHORTCUTS: Array<{ key: string; label: string; href: string; icon: LucideIcon; icon3d?: Icon3DName }> = [
-  { key: "staffers", label: "Staff Directory", href: "/staffers", icon: Briefcase, icon3d: "people" },
-  { key: "bills", label: "Tracked Bills", href: "/bills", icon: ScrollText, icon3d: "bills" },
-  { key: "hearings", label: "Hearings", href: "/schedules", icon: CalendarDays, icon3d: "hearings" },
-  { key: "contacts", label: "Contacts", href: "/contacts", icon: Users, icon3d: "people" },
+const SHORTCUTS: Array<{ key: string; label: string; href: string; icon: LucideIcon }> = [
+  { key: "staffers", label: "Staff Directory", href: "/staffers", icon: Briefcase },
+  { key: "bills", label: "Tracked Bills", href: "/bills", icon: ScrollText },
+  { key: "hearings", label: "Hearings", href: "/schedules", icon: CalendarDays },
+  { key: "contacts", label: "Contacts", href: "/contacts", icon: Users },
   { key: "members", label: "Members of Congress", href: "/network", icon: Landmark },
   { key: "clients", label: "Your Clients", href: "/onboarding?step=clients", icon: Building2 },
   { key: "power-search", label: "Power Search", href: "/power-search", icon: Zap },
-  { key: "strategy", label: "Strategy Board", href: "/strategy", icon: Target, icon3d: "strategy" },
-  { key: "research", label: "Research Projects", href: "/matters", icon: FolderOpen, icon3d: "research" },
-  { key: "bill-mapping", label: "Bill Mapping", href: "/bill-mapping", icon: MapPin, icon3d: "influence" },
+  { key: "strategy", label: "Strategy Board", href: "/strategy", icon: Target },
+  { key: "research", label: "Research Projects", href: "/matters", icon: FolderOpen },
+  { key: "bill-mapping", label: "Bill Mapping", href: "/bill-mapping", icon: MapPin },
   { key: "portals", label: "Client Portals", href: "/portals", icon: Share2 },
-  { key: "news", label: "News", href: "/news", icon: Newspaper, icon3d: "news" },
-  { key: "press", label: "Press Releases", href: "/press-releases", icon: Megaphone, icon3d: "press" },
-  { key: "markets", label: "Prediction Markets", href: "/predictions", icon: BarChart3, icon3d: "markets" },
+  { key: "news", label: "News", href: "/news", icon: Newspaper },
+  { key: "press", label: "Press Releases", href: "/press-releases", icon: Megaphone },
+  { key: "markets", label: "Prediction Markets", href: "/predictions", icon: BarChart3 },
 ];
 const DEFAULT_SHORTCUTS = ["staffers", "bills", "hearings"];
 const MAX = MAX_SHORTCUTS;
 
-// A row of the firm's favorite pages, right under "Should I be worried?".
+// The firm's favorite pages, in the rail.
 export function Shortcuts() {
   const { data: setup } = useFirmSetup();
   const [open, setOpen] = useState(false);
@@ -71,17 +70,14 @@ export function Shortcuts() {
     save.mutate(chosen.includes(key) ? chosen.filter((k) => k !== key) : [...chosen, key].slice(0, MAX));
 
   return (
-    <section className="mb-8" data-testid="section-shortcuts">
-      <div className="mb-2.5 flex items-center justify-between">
-        <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Shortcuts</h2>
+    <Panel testId="section-shortcuts">
+      <PanelHead
+        title="Quick access"
+        action={
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>
-            <button
-              type="button"
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-primary hover:bg-primary/10"
-              data-testid="button-edit-shortcuts"
-            >
-              <Pencil className="h-3 w-3" /> Customize
+            <button type="button" className={TEXT_LINK} aria-label="Customize quick access" data-testid="button-edit-shortcuts">
+              Customize
             </button>
           </PopoverTrigger>
           <PopoverContent align="end" className="w-72 p-2">
@@ -115,36 +111,33 @@ export function Shortcuts() {
             </div>
           </PopoverContent>
         </Popover>
-      </div>
+        }
+      />
+      <div className="px-[17px] py-[14px]">
       {items.length === 0 ? (
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="w-full rounded-lg border border-dashed p-4 text-sm text-muted-foreground hover:border-primary/40 hover:text-foreground"
+          className="w-full rounded-md border border-dashed p-3 text-[13px] text-muted-foreground hover:border-primary/40 hover:text-foreground"
         >
           Pin the pages you use most, like the Staff Directory or Tracked Bills.
         </button>
       ) : (
-        <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(190px,1fr))]">
+        <div className="grid grid-cols-2 gap-2">
           {items.map((s) => (
             <Link
               key={s.key}
               href={s.href}
-              className="group flex items-center gap-2.5 rounded-lg border bg-card px-3.5 py-3 text-sm font-semibold shadow-sm transition-colors hover:border-primary/40"
+              className="flex min-w-0 items-center gap-2 rounded-md border p-[9px] text-[12px] font-semibold leading-tight transition-colors hover:bg-[#edf5fa] dark:hover:bg-muted"
               data-testid={`shortcut-${s.key}`}
             >
-              {s.icon3d ? (
-                <Icon3D name={s.icon3d} className="h-11 w-11" />
-              ) : (
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-                  <s.icon className="h-4 w-4" />
-                </span>
-              )}
-              <span className="leading-tight group-hover:text-primary">{s.label}</span>
+              <s.icon className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+              <span className="min-w-0 break-words">{s.label}</span>
             </Link>
           ))}
         </div>
       )}
-    </section>
+      </div>
+    </Panel>
   );
 }

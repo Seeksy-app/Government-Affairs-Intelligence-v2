@@ -369,3 +369,45 @@
     inset: -1px;
   }
 }
+
+/* "Workspace" look (Dec 2026): the sidebar, the top bar, and the two pages
+   built on components/workspace.tsx (Today and Strategy). Everything is scoped
+   to .ga-ui, so other pages keep the global tokens above. Dark mode keeps the
+   global dark tokens. */
+.ga-ui {
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: var(--font-sans);
+}
+html:not(.dark) .ga-ui {
+  --background: 216 33% 97%;
+  --foreground: 214 44% 17%;
+  --card-foreground: 214 44% 17%;
+  --muted: 210 29% 94%;
+  --muted-foreground: 212 18% 42.5%;
+  --border: 212 27% 89%;
+  --card-border: 212 27% 89%;
+  --input: 212 27% 84%;
+  --primary: 203 75% 36%;
+  --primary-border: hsl(203 75% 32%);
+  --ring: 203 75% 36%;
+}
+.ga-ui :focus-visible {
+  outline: 3px solid #71b6e2;
+  outline-offset: 2px;
+}
+.ga-page {
+  font-size: 15px;
+  line-height: 1.45;
+}
+.ga-display {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 40px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -1.2px;
+}
+@media (max-width: 760px) {
+  .ga-display {
+    font-size: 32px;
+  }
+}

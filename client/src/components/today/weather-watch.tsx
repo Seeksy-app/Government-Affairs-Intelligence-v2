@@ -21,8 +21,8 @@ import {
   Tornado,
   type LucideIcon,
 } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Panel, PanelHead } from "@/components/workspace";
 
 type WeatherKind = "capitol" | "tropical" | "disaster" | "severe";
 
@@ -103,23 +103,18 @@ export function WeatherWatchCard() {
   });
 
   return (
-    <Card data-testid="card-weather-watch">
-      <CardContent className="p-0">
-        <div className="flex items-center justify-between px-4 pb-2 pt-4">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Weather watch</p>
-          {data?.updatedAt && (
-            <span className="text-[11px] text-muted-foreground">
-              updated {formatDistanceToNow(new Date(data.updatedAt), { addSuffix: true })}
-            </span>
-          )}
-        </div>
+    <Panel testId="card-weather-watch">
+        <PanelHead
+          title="Weather watch"
+          description={data?.updatedAt ? `Updated ${formatDistanceToNow(new Date(data.updatedAt), { addSuffix: true })}` : undefined}
+        />
 
         {isLoading ? (
-          <div className="space-y-3 px-4 pb-4">
+          <div className="space-y-3 px-4 py-4">
             {[1, 2].map((i) => <Skeleton key={i} className="h-12 w-full" />)}
           </div>
         ) : error || !data || !Array.isArray(data.items) ? (
-          <p className="px-4 pb-4 text-sm text-muted-foreground">Weather data is unavailable right now.</p>
+          <p className="px-4 py-3 text-sm text-muted-foreground">Weather data is unavailable right now.</p>
         ) : data.items.length === 0 ? (
           <p className="px-4 py-3 text-sm text-muted-foreground">
             No severe weather or new disaster declarations affecting Congress or your states.
@@ -189,7 +184,6 @@ export function WeatherWatchCard() {
             ))}
           </p>
         )}
-      </CardContent>
-    </Card>
+    </Panel>
   );
 }

@@ -31,12 +31,17 @@ export function AddToStrategy({
   staffers,
   prominent,
   onView,
+  contentLabel,
+  contentSource,
 }: {
   question: string;
   answer: string;
   staffers: DirectoryStaffer[];
   prominent: boolean;
   onView: () => void;
+  /** For things other than an assistant's answer, e.g. a story on Today. */
+  contentLabel?: string;
+  contentSource?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [added, setAdded] = useState<{ boardId: string; boardName: string } | null>(null);
@@ -87,6 +92,8 @@ export function AddToStrategy({
       question={question}
       answer={answer}
       staffers={staffers}
+      contentLabel={contentLabel}
+      contentSource={contentSource}
       onCancel={() => setOpen(false)}
       onAdded={(board) => { setOpen(false); setAdded(board); }}
     />
@@ -97,12 +104,16 @@ function StrategyForm({
   question,
   answer,
   staffers,
+  contentLabel = "This answer, saved as a plan",
+  contentSource = "From the Research assistant",
   onCancel,
   onAdded,
 }: {
   question: string;
   answer: string;
   staffers: DirectoryStaffer[];
+  contentLabel?: string;
+  contentSource?: string;
   onCancel: () => void;
   onAdded: (board: { boardId: string; boardName: string }) => void;
 }) {
@@ -155,7 +166,7 @@ function StrategyForm({
             entityType: "plan",
             entityId: `assistant:${Date.now()}`,
             entityName: title.trim(),
-            entityMeta: { title: "From the Research assistant" },
+            entityMeta: { title: contentSource },
             stage: "Identify",
             notes: answer,
           });
@@ -250,7 +261,7 @@ function StrategyForm({
       <div className="space-y-2">
         <label className="flex items-center gap-2.5 text-sm">
           <Checkbox checked={includeAnswer} disabled={add.isPending} onCheckedChange={(on) => setIncludeAnswer(on === true)} />
-          <span className="font-medium">This answer, saved as a plan</span>
+          <span className="font-medium">{contentLabel}</span>
         </label>
         {includeAnswer && (
           <Input
