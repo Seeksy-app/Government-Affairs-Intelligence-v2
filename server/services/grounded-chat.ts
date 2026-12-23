@@ -16,11 +16,14 @@ import { AI_MODELS, providerConfig, type ChatMsg } from "./ai-providers";
 
 export interface DirectoryStaffer {
   id: string;
+  /** What strategy cards store as entityId, so the same person isn't added twice. */
+  legistormId: string;
   fullName: string;
   title: string | null;
   office: string | null;
   memberName: string | null;
   chamber: string | null;
+  party: string | null;
   state: string | null;
   email: string | null;
   isCurrentStaff: boolean | null;
@@ -76,11 +79,13 @@ async function searchStafferDirectory(input: {
   const rows = await db
     .select({
       id: legistormStaffers.id,
+      legistormId: legistormStaffers.legistormId,
       fullName: legistormStaffers.fullName,
       title: legistormStaffers.currentTitle,
       office: legistormStaffers.currentOffice,
       memberName: legistormStaffers.currentMemberName,
       chamber: legistormStaffers.chamber,
+      party: legistormStaffers.party,
       state: legistormStaffers.state,
       email: legistormStaffers.email,
       isCurrentStaff: legistormStaffers.isCurrentStaff,
@@ -93,6 +98,7 @@ async function searchStafferDirectory(input: {
 
   return rows.map((r) => ({
     ...r,
+    legistormId: String(r.legistormId),
     lastUpdatedFromApi: r.lastUpdatedFromApi ? new Date(r.lastUpdatedFromApi).toISOString() : null,
   }));
 }

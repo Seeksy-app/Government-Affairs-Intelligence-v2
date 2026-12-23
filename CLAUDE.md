@@ -92,6 +92,13 @@ Working end-to-end:
   cards show Email (mailto) + LinkedIn-search actions. linkedin_url column is
   0% populated — don't promise stored profiles. Inline name-links were
   removed (dead /network?search routes — /network ignores the param).
+- **Assistant → Strategy**: "Add to your strategy" under every assistant reply
+  (components/add-to-strategy.tsx; filled button on /strategy) saves picked
+  staffers (`entityType: "staffer"`, entityId = legistormId, deduped) and the
+  answer (`entityType: "plan"`, full markdown in `notes`) to `strategy_cards`
+  in Identify. The model itself never writes. On /strategy the chat sends the
+  current board and its targets as `context` (lib/strategy.ts). Path Finder's
+  numbered steps are a separate Perplexity call, on screen only until added.
 - **Decision Briefs** (/briefs): paste URLs → Parallel extract → Claude brief
   → magic-link public share. Exercised and working.
 - **"Should I be worried?"** (ask box on dashboard + /briefs; "Should I be

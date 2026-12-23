@@ -1,7 +1,8 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -11,6 +12,8 @@ import { Badge } from "@/components/ui/badge";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { AIMessageRenderer, type DirectoryStaffer } from "@/components/ai-message-renderer";
+import { AddToStrategy } from "@/components/add-to-strategy";
+import { strategyContext } from "@/lib/strategy";
 import type { ClientPortal } from "@shared/schema";
 
 interface ChatMessage {
@@ -38,6 +41,17 @@ const PROVIDER_LABELS: Record<string, string> = {
   gemini: "Google Gemini",
 };
 
+const INPUT_MAX_PX = 280;
+
+/** Grow the box with what's typed, up to INPUT_MAX_PX; then it scrolls. */
+function fitHeight(el: HTMLTextAreaElement | null) {
+  if (!el) return;
+  el.style.height = "auto";
+  const borders = el.offsetHeight - el.clientHeight;
+  el.style.height = `${Math.min(el.scrollHeight + borders, INPUT_MAX_PX)}px`;
+  el.style.overflowY = el.scrollHeight + borders > INPUT_MAX_PX ? "auto" : "hidden";
+}
+
 export function openAIChat(prefillMessage?: string) {
   window.dispatchEvent(new CustomEvent("open-ai-chat", { detail: { message: prefillMessage } }));
 }
@@ -46,6 +60,8 @@ export function openAIChat(prefillMessage?: string) {
 // (openAIChat), so the button here only shows on smaller screens.
 export function GlobalAIChat() {
   const { toast } = useToast();
+  const [location] = useLocation();
+  const onStrategyPage = location === "/strategy";
   const [isOpen, setIsOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -70,6 +86,20 @@ export function GlobalAIChat() {
     return () => window.removeEventListener("open-ai-chat", handler);
   }, []);
 
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  // The panel mounts after it opens, so size a prefilled question then too.
+  const setInputRef = useCallback((el: HTMLTextAreaElement | null) => {
+    inputRef.current = el;
+    fitHeight(el);
+  }, []);
+  useLayoutEffect(() => fitHeight(inputRef.current), [chatInput]);
+
+  // Bring each new question or answer into view, from its first line.
+  const lastMessageRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    lastMessageRef.current?.scrollIntoView({ block: "start" });
+  }, [chatMessages.length]);
+
   const { data: portals = [] } = useQuery<ClientPortal[]>({
     queryKey: ["/api/portals"],
   });
@@ -88,10 +118,15 @@ export function GlobalAIChat() {
 
   const chatMutation = useMutation({
     mutationFn: async (message: string) => {
+      // By now the new question is usually the last message on screen; it goes
+      // in `message`, so don't send it a second time in the history.
+      const last = chatMessages[chatMessages.length - 1];
+      const history = last?.role === "user" && last.content === message ? chatMessages.slice(0, -1) : chatMessages;
       const res = await apiRequest("POST", "/api/research/chat", { 
         message, 
-        context: "",
-        history: chatMessages,
+        context: onStrategyPage ? await strategyContext() : "",
+        history,
+        canAddToStrategy: true,
         provider: selectedProvider === "auto" ? undefined : selectedProvider 
       });
       return res.json();
@@ -103,9 +138,14 @@ export function GlobalAIChat() {
         provider: data.provider,
         staffers: data.staffers ?? [],
       }]);
-      setChatInput("");
     },
-    onError: (error: Error) => {
+    onError: (error: Error, message) => {
+      // Put the unsent question back in the box so it isn't lost.
+      setChatMessages(prev => {
+        const last = prev[prev.length - 1];
+        return last?.role === "user" && last.content === message ? prev.slice(0, -1) : prev;
+      });
+      setChatInput(current => current || message);
       toast({ title: "Chat failed", description: error.message, variant: "destructive" });
     },
   });
@@ -132,15 +172,16 @@ export function GlobalAIChat() {
   });
 
   const handleChatSubmit = () => {
-    if (!chatInput.trim()) return;
-    saveRecentSearch(chatInput);
-    setChatMessages(prev => [...prev, { role: "user", content: chatInput }]);
-    chatMutation.mutate(chatInput);
+    const message = chatInput.trim();
+    if (!message || chatMutation.isPending) return;
+    saveRecentSearch(message);
+    setChatMessages(prev => [...prev, { role: "user", content: message }]);
+    chatMutation.mutate(message);
+    setChatInput("");
   };
 
   const handlePromptClick = (prompt: string) => {
     saveRecentSearch(prompt);
-    setChatInput(prompt);
     setChatMessages(prev => [...prev, { role: "user", content: prompt }]);
     chatMutation.mutate(prompt);
   };
@@ -170,7 +211,7 @@ export function GlobalAIChat() {
             )}
           </Button>
         </SheetTrigger>
-        <SheetContent className="w-[480px] sm:w-[540px] lg:w-[600px] flex flex-col p-0">
+        <SheetContent className="w-full sm:w-[540px] lg:w-[600px] flex flex-col p-0">
           <div className="p-6 pb-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -257,6 +298,7 @@ export function GlobalAIChat() {
                   {chatMessages.map((msg, i) => (
                     <div
                       key={i}
+                      ref={i === chatMessages.length - 1 ? lastMessageRef : undefined}
                       className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
                     >
                       <div className="flex flex-col gap-1 max-w-[95%]">
@@ -276,7 +318,6 @@ export function GlobalAIChat() {
                               content={msg.content}
                               staffers={msg.staffers}
                               onFollowUp={(query) => {
-                                setChatInput(query);
                                 saveRecentSearch(query);
                                 setChatMessages(prev => [...prev, { role: "user", content: query }]);
                                 chatMutation.mutate(query);
@@ -284,18 +325,27 @@ export function GlobalAIChat() {
                             />
                           </div>
                         )}
-                        {msg.role === "assistant" && portals.length > 0 && (
-                          <div className="flex gap-1 px-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
-                              onClick={() => handleSaveToPortal(msg)}
-                              data-testid={`button-save-to-portal-${i}`}
-                            >
-                              <Save className="w-3 h-3 mr-1" />
-                              Save to Portal
-                            </Button>
+                        {msg.role === "assistant" && (
+                          <div className="flex flex-wrap items-center gap-2 px-1 pt-1">
+                            <AddToStrategy
+                              question={chatMessages[i - 1]?.content ?? "Research assistant answer"}
+                              answer={msg.content}
+                              staffers={msg.staffers ?? []}
+                              prominent={onStrategyPage}
+                              onView={() => setIsOpen(false)}
+                            />
+                            {portals.length > 0 && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-8 text-muted-foreground hover:text-foreground"
+                                onClick={() => handleSaveToPortal(msg)}
+                                data-testid={`button-save-to-portal-${i}`}
+                              >
+                                <Save className="mr-1.5 h-3.5 w-3.5" />
+                                Save to Portal
+                              </Button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -315,28 +365,35 @@ export function GlobalAIChat() {
           </div>
 
           <div className="p-4 border-t bg-muted/30">
-            <div className="flex gap-2 items-center">
-              <div className="flex-1 relative">
-                <Input
-                  placeholder="Ask a question..."
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleChatSubmit()}
-                  disabled={chatMutation.isPending}
-                  className="pr-10 bg-background"
-                  data-testid="input-global-chat"
-                />
-              </div>
+            <div className="flex gap-2 items-end">
+              <Textarea
+                ref={setInputRef}
+                rows={4}
+                placeholder={chatMessages.length > 0 ? "Reply or ask another question..." : "Ask a question..."}
+                aria-label="Your message"
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    handleChatSubmit();
+                  }
+                }}
+                className="min-h-[104px] flex-1 resize-none bg-background leading-relaxed"
+                data-testid="input-global-chat"
+              />
               <Button
                 size="icon"
                 onClick={handleChatSubmit}
                 disabled={!chatInput.trim() || chatMutation.isPending}
                 className="shrink-0"
+                aria-label="Send"
                 data-testid="button-send-global-chat"
               >
                 <Send className="w-4 h-4" />
               </Button>
             </div>
+            <p className="mt-1.5 text-xs text-muted-foreground">Enter to send, Shift + Enter for a new line</p>
             {chatMessages.length > 0 && (
               <Button
                 variant="ghost"
