@@ -133,6 +133,15 @@ const STAFFER_TOOL = {
   },
 };
 
+/** People the answer names come first, so trimming the list never drops them. */
+export function namedFirst<T extends { fullName: string }>(answer: string, staffers: T[]): T[] {
+  const isNamed = ({ fullName }: T) => {
+    const words = fullName.trim().split(/\s+/);
+    return answer.includes(fullName) || (words.length > 2 && answer.includes(`${words[0]} ${words[words.length - 1]}`));
+  };
+  return [...staffers.filter(isNamed), ...staffers.filter((s) => !isNamed(s))];
+}
+
 // ─── The tool-use loop ───────────────────────────────────────────────────────
 
 export async function groundedChat(
@@ -205,7 +214,7 @@ export async function groundedChat(
 
   return {
     text,
-    staffers: collected.slice(0, 12),
+    staffers: namedFirst(text, collected).slice(0, 12),
     provider: `anthropic (${AI_MODELS.anthropic})`,
   };
 }

@@ -49,7 +49,6 @@ function fitHeight(el: HTMLTextAreaElement | null) {
   el.style.height = "auto";
   const borders = el.offsetHeight - el.clientHeight;
   el.style.height = `${Math.min(el.scrollHeight + borders, INPUT_MAX_PX)}px`;
-  el.style.overflowY = el.scrollHeight + borders > INPUT_MAX_PX ? "auto" : "hidden";
 }
 
 export function openAIChat(prefillMessage?: string) {
@@ -140,12 +139,12 @@ export function GlobalAIChat() {
       }]);
     },
     onError: (error: Error, message) => {
-      // Put the unsent question back in the box so it isn't lost.
+      // Put the unsent question back in the box, above anything typed since.
       setChatMessages(prev => {
         const last = prev[prev.length - 1];
         return last?.role === "user" && last.content === message ? prev.slice(0, -1) : prev;
       });
-      setChatInput(current => current || message);
+      setChatInput(current => (current.trim() ? `${message}\n\n${current}` : message));
       toast({ title: "Chat failed", description: error.message, variant: "destructive" });
     },
   });
