@@ -1,5 +1,4 @@
-import { Icon3D, type Icon3DName } from "@/components/icon-3d";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -8,6 +7,7 @@ import {
   Briefcase,
   Building2,
   CalendarDays,
+  ChevronRight,
   ClipboardList,
   Database,
   Eye,
@@ -27,7 +27,6 @@ import {
   ScrollText,
   Settings,
   Share2,
-  Shield,
   MessageCircleQuestion,
   Target,
   Layers,
@@ -36,7 +35,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { useFeedCounts } from "@/hooks/use-feed-counts";
+import type { FeedKey } from "@/lib/feeds-seen";
 import { GaMark } from "@/components/ga-mark";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -57,48 +59,34 @@ interface NavPage {
   tourId: string;
 }
 
-// One icon on the rail. A single page navigates on click; several pages open
+// One row of the sidebar. A single page navigates on click; several pages open
 // a floating menu (the page underneath stays put).
-interface RailItem {
+interface NavItem {
   key: string;
   label: string;
   icon: LucideIcon;
   pages: NavPage[];
+  /** Badge: what's new today since the page was last opened. */
+  count?: { feed: FeedKey; label: string };
 }
 
-interface RailGroup {
-  label?: string; // shown as a divider label in the mobile menu
-  items: RailItem[];
-  /** Listed in the phone menu only (on desktop these live in the top bar). */
-  mobileOnly?: boolean;
+interface NavGroup {
+  label: string;
+  items: NavItem[];
+  /** Pinned to the bottom of the sidebar. */
+  foot?: boolean;
 }
 
 const page = (title: string, url: string, icon: LucideIcon, tourId: string): NavPage => ({ title, url, icon, tourId });
 
-const CLIENT_GROUPS: RailGroup[] = [
+const single = (key: string, label: string, p: NavPage, count?: NavItem["count"]): NavItem => ({ key, label, icon: p.icon, pages: [p], count });
+
+const CLIENT_GROUPS: NavGroup[] = [
   {
-    label: "Today",
-    items: [{ key: "today", label: "Today", icon: House, pages: [page("Today", "/dashboard", House, "dashboard")] }],
-  },
-  {
-    // Desktop: these live in the top bar. Listed here for the phone menu.
-    label: "Monitor",
-    mobileOnly: true,
+    label: "Workspace",
     items: [
-      { key: "news", label: "News", icon: Newspaper, pages: [page("News", "/news", Newspaper, "news")] },
-      { key: "press", label: "Press", icon: Megaphone, pages: [page("Press Releases", "/press-releases", Megaphone, "press-releases")] },
-      { key: "markets", label: "Markets", icon: BarChart3, pages: [page("Prediction Markets", "/predictions", BarChart3, "predictions")] },
-      {
-        key: "worried",
-        label: "Should I be worried?",
-        icon: MessageCircleQuestion,
-        pages: [page("Should I be worried?", "/briefs", MessageCircleQuestion, "briefs")],
-      },
-    ],
-  },
-  {
-    label: "Reach",
-    items: [
+      single("today", "Today", page("Today", "/dashboard", House, "dashboard")),
+      single("strategy", "Strategy", page("Strategy Board", "/strategy", Target, "strategy")),
       {
         key: "people",
         label: "People",
@@ -112,13 +100,12 @@ const CLIENT_GROUPS: RailGroup[] = [
           page("Client Portals", "/portals", Share2, "portals"),
         ],
       },
-      { key: "strategy", label: "Strategy", icon: Target, pages: [page("Strategy Board", "/strategy", Target, "strategy")] },
-      { key: "research", label: "Research", icon: FolderOpen, pages: [page("Research Projects", "/matters", FolderOpen, "matters")] },
-      { key: "cards", label: "Cards", icon: Layers, pages: [page("Topic Cards", "/cards", Layers, "cards")] },
+      single("research", "Research", page("Research Projects", "/matters", FolderOpen, "matters")),
+      single("cards", "Cards", page("Topic Cards", "/cards", Layers, "cards")),
     ],
   },
   {
-    label: "Legislation",
+    label: "Monitor",
     items: [
       {
         key: "bills",
@@ -130,18 +117,25 @@ const CLIENT_GROUPS: RailGroup[] = [
           page("Bill Mapping", "/bill-mapping", MapPin, "bill-mapping"),
         ],
       },
-      { key: "hearings", label: "Hearings", icon: CalendarDays, pages: [page("Hearings & Schedules", "/schedules", CalendarDays, "schedules")] },
-      { key: "ai", label: "AI Affairs", icon: Cpu, pages: [page("AI Affairs", "/ai-affairs", Cpu, "ai-affairs")] },
+      single("hearings", "Hearings", page("Hearings & Schedules", "/schedules", CalendarDays, "schedules")),
+      single("news", "News", page("News", "/news", Newspaper, "news"), { feed: "news", label: "new important stories" }),
+      single("press", "Press", page("Press Releases", "/press-releases", Megaphone, "press-releases"), {
+        feed: "press",
+        label: "new releases from your agencies",
+      }),
+      single("markets", "Markets", page("Prediction Markets", "/predictions", BarChart3, "predictions")),
+      single("worried", "Should I be worried?", page("Should I be worried?", "/briefs", MessageCircleQuestion, "briefs"), {
+        feed: "questions",
+        label: "new answers",
+      }),
+      single("ai", "AI Affairs", page("AI Affairs", "/ai-affairs", Cpu, "ai-affairs")),
     ],
   },
-  {
-    label: "Help",
-    items: [{ key: "knowledge", label: "Help", icon: Book, pages: [page("Help Center", "/kb", Book, "kb")] }],
-  },
+  { label: "Help", foot: true, items: [single("knowledge", "Help", page("Help Center", "/kb", Book, "kb"))] },
 ];
 
-// Pinned to the bottom of the rail.
-const SETTINGS_ITEM: RailItem = {
+// In the account menu (top right) and at the end of the phone menu.
+const SETTINGS_ITEM: NavItem = {
   key: "settings",
   label: "Settings",
   icon: Settings,
@@ -152,30 +146,23 @@ const SETTINGS_ITEM: RailItem = {
   ],
 };
 
-const ADMIN_GROUPS: RailGroup[] = [
+const ADMIN_GROUPS: NavGroup[] = [
   {
     label: "Admin",
     items: [
-      {
-        key: "admin",
-        label: "Admin",
-        icon: Shield,
-        pages: [
-          page("Dashboard", "/admin", LayoutDashboard, "admin-dashboard"),
-          page("Business Dev", "/admin/business-dev", Rocket, "admin-business-dev"),
-          page("Applications", "/admin/applications", ClipboardList, "admin-applications"),
-          page("Clients", "/admin/clients", Building2, "admin-clients"),
-          page("Users", "/admin/users", Users, "admin-users"),
-          page("Sources", "/sources", Database, "admin-sources"),
-          page("Knowledge Base", "/admin/kb", Book, "admin-kb"),
-          page("Tech Stack", "/admin/tech", Zap, "admin-tech"),
-          page("Demo Videos", "/admin/demos", MonitorPlay, "admin-demos"),
-          page("Demo Access Log", "/admin/demo-access", Eye, "admin-demo-access"),
-          page("Security", "/admin/security", Lock, "admin-security"),
-          page("Settings", "/admin/settings", Settings, "admin-settings"),
-        ],
-      },
-    ],
+      page("Dashboard", "/admin", LayoutDashboard, "admin-dashboard"),
+      page("Business Dev", "/admin/business-dev", Rocket, "admin-business-dev"),
+      page("Applications", "/admin/applications", ClipboardList, "admin-applications"),
+      page("Clients", "/admin/clients", Building2, "admin-clients"),
+      page("Users", "/admin/users", Users, "admin-users"),
+      page("Sources", "/sources", Database, "admin-sources"),
+      page("Knowledge Base", "/admin/kb", Book, "admin-kb"),
+      page("Tech Stack", "/admin/tech", Zap, "admin-tech"),
+      page("Demo Videos", "/admin/demos", MonitorPlay, "admin-demos"),
+      page("Demo Access Log", "/admin/demo-access", Eye, "admin-demo-access"),
+      page("Security", "/admin/security", Lock, "admin-security"),
+      page("Settings", "/admin/settings", Settings, "admin-settings"),
+    ].map((p) => single(p.tourId, p.title, p)),
   },
 ];
 
@@ -192,19 +179,16 @@ function isActiveUrl(location: string, url: string) {
 }
 
 // Longest matching URL wins, so "/admin/kb" doesn't count as "/admin".
-function itemForLocation(items: RailItem[], location: string): string | null {
-  let best: { key: string; len: number; single: boolean } | null = null;
-  for (const item of items) {
-    for (const p of item.pages) {
-      if (!isActiveUrl(location, p.url)) continue;
-      // Ties (a page listed under two icons, e.g. Client Portals) go to the
-      // icon dedicated to that page.
-      if (!best || p.url.length > best.len || (p.url.length === best.len && item.pages.length === 1 && !best.single)) {
-        best = { key: item.key, len: p.url.length, single: item.pages.length === 1 };
+function matchLocation(groups: NavGroup[], location: string): { group: NavGroup; item: NavItem; page: NavPage } | null {
+  let best: { group: NavGroup; item: NavItem; page: NavPage } | null = null;
+  for (const group of groups) {
+    for (const item of group.items) {
+      for (const p of item.pages) {
+        if (isActiveUrl(location, p.url) && (!best || p.url.length > best.page.url.length)) best = { group, item, page: p };
       }
     }
   }
-  return best?.key ?? null;
+  return best;
 }
 
 function useNavModel() {
@@ -216,7 +200,6 @@ function useNavModel() {
   const isClientView = !isSuperAdmin || isImpersonating;
 
   const groups = isClientView ? CLIENT_GROUPS : ADMIN_GROUPS;
-  const allItems = [...groups.filter((g) => !g.mobileOnly).flatMap((g) => g.items), ...(isClientView ? [SETTINGS_ITEM] : [])];
   const workspaceName = !isClientView
     ? "Platform admin"
     : (isImpersonating ? userRole?.impersonatingClientName : userRole?.clientName) || "";
@@ -228,7 +211,7 @@ function useNavModel() {
   const displayName = user?.firstName && user?.lastName ? `${user.firstName} ${user.lastName}` : user?.email || "User";
   const roleLabel = isSuperAdmin ? "Super admin" : userRole?.role || "Member";
 
-  return { groups, allItems, isClientView, workspaceName, user, logout, initials, displayName, roleLabel };
+  return { groups, isClientView, workspaceName, user, logout, initials, displayName, roleLabel };
 }
 
 // ─── Pieces ───────────────────────────────────────────────────────────────────
@@ -308,95 +291,123 @@ export function UserMenu({ side = "bottom" }: { side?: "right" | "top" | "bottom
   );
 }
 
-// ─── Desktop: icon rail + floating menus ─────────────────────────────────────
+// Where you are, at the left of the top bar: "Workspace / People / Contacts".
+export function Breadcrumb() {
+  const [location] = useLocation();
+  const { groups, isClientView } = useNavModel();
+  const all = isClientView ? [...groups, { label: "Settings", items: [SETTINGS_ITEM] }] : groups;
+  const here = matchLocation(all, location);
+  if (!here) return null;
+  const { group, item, page: current } = here;
+  const parts = [group.label, item.label, ...(item.pages.length > 1 ? [current.title] : [])].filter((p, i, a) => p !== a[i - 1]);
+  return (
+    <nav aria-label="Breadcrumb" className="shrink-0 max-[760px]:hidden">
+      <ol className="flex items-center gap-2 whitespace-nowrap text-[14px] text-muted-foreground">
+        {parts.map((p, i) => (
+          <li key={p} className={i === parts.length - 1 ? "font-semibold text-foreground" : "flex items-center gap-2"}>
+            {p}
+            {i < parts.length - 1 && <span aria-hidden>/</span>}
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
 
-// Rail items drawn with the glossy 3D icons; anything else keeps its line icon.
-const RAIL_3D: Partial<Record<string, Icon3DName>> = {
-  today: "today",
-  news: "news",
-  press: "press",
-  markets: "markets",
-  worried: "worried",
-  people: "people",
-  strategy: "strategy",
-  research: "research",
-  cards: "cards",
-  bills: "bills",
-  hearings: "hearings",
-  ai: "ai",
-  knowledge: "help",
-};
+// ─── Sidebar + floating menus ────────────────────────────────────────────────
+// Always navy, in both themes. Up to 760px wide it's a rail of icons, and the
+// phone menu below lists everything with its labels.
 
-function RailButton({
+function NavRow({
   item,
   current,
   menuOpen,
-  onOpenMenu,
+  onToggleMenu,
+  count,
+  location,
+  children,
 }: {
-  item: RailItem;
+  item: NavItem;
   current: boolean;
   menuOpen: boolean;
-  onOpenMenu: () => void;
+  onToggleMenu: () => void;
+  count: number;
+  location: string;
+  children?: ReactNode;
 }) {
   const hasMenu = item.pages.length > 1;
-  const className = `flex w-[60px] flex-col items-center gap-1 rounded-lg py-1.5 outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring/50 ${
+  const className = `flex w-full items-center gap-2.5 rounded-[5px] px-2.5 py-[9px] text-left text-[14px] leading-5 transition-colors max-[760px]:justify-center max-[760px]:px-1.5 max-[760px]:py-3 ${
     current
-      ? "bg-sidebar-accent text-sidebar-accent-foreground"
+      ? "bg-[#2b4b66] font-semibold text-white shadow-[inset_3px_0_#64bce5]"
       : menuOpen
-        ? "bg-muted text-foreground"
-        : "text-muted-foreground hover:bg-muted hover:text-foreground"
+        ? "bg-[#233b55] text-white"
+        : "text-[#c4d1df] hover:bg-[#233b55] hover:text-white"
   }`;
   const content = (
     <>
-      {RAIL_3D[item.key] ? (
-        <Icon3D name={RAIL_3D[item.key]!} className="h-9 w-9" />
-      ) : (
-        <item.icon className="h-5 w-5" strokeWidth={current ? 2.1 : 1.75} />
+      <span className="relative shrink-0">
+        <item.icon className="h-[18px] w-[18px]" strokeWidth={1.65} aria-hidden />
+        {count > 0 && <span className="absolute -right-1 -top-1 hidden h-2 w-2 rounded-full bg-[#64bce5] max-[760px]:block" aria-hidden />}
+      </span>
+      <span className="min-w-0 flex-1 max-[760px]:hidden">{item.label}</span>
+      {count > 0 && (
+        <span
+          className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#64bce5] px-1 text-[10px] font-bold leading-none text-[#14263e] max-[760px]:hidden"
+          data-testid={`nav-${item.key}-count`}
+        >
+          {count > 9 ? "9+" : count}
+        </span>
       )}
-      <span className={`text-[11px] leading-none ${current ? "font-semibold" : "font-medium"}`}>{item.label}</span>
+      {hasMenu && <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-70 max-[760px]:hidden" aria-hidden />}
     </>
   );
 
   if (!hasMenu) {
     const p = item.pages[0];
     return (
-      <Link
-        href={p.url}
-        className={className}
-        aria-current={current ? "page" : undefined}
-        aria-label={p.title}
-        title={p.title}
-        data-testid={`nav-${p.tourId}`}
-        data-tour={p.tourId}
-      >
-        {content}
-      </Link>
+      <li>
+        <Link
+          href={p.url}
+          className={className}
+          aria-current={isActiveUrl(location, p.url) && current ? "page" : undefined}
+          aria-label={count > 0 ? `${p.title}, ${count} ${item.count?.label}` : p.title}
+          title={count > 0 ? `${count} ${item.count?.label} since you last looked` : p.title}
+          data-testid={`nav-${p.tourId}`}
+          data-tour={p.tourId}
+        >
+          {content}
+        </Link>
+      </li>
     );
   }
 
   return (
-    <button
-      type="button"
-      onClick={onOpenMenu}
-      aria-haspopup="menu"
-      aria-expanded={menuOpen}
-      aria-label={item.label}
-      className={className}
-      data-testid={`nav-section-${item.key}`}
-    >
-      {content}
-    </button>
+    <li>
+      <button
+        type="button"
+        onClick={onToggleMenu}
+        aria-expanded={menuOpen}
+        aria-controls={menuOpen ? `nav-menu-${item.key}` : undefined}
+        aria-label={item.label}
+        title={item.label}
+        className={className}
+        data-testid={`nav-section-${item.key}`}
+      >
+        {content}
+      </button>
+      {children}
+    </li>
   );
 }
 
 export function AppNav() {
   const [location] = useLocation();
-  const { groups, allItems, isClientView, workspaceName } = useNavModel();
+  const { groups, isClientView, workspaceName } = useNavModel();
+  const counts = useFeedCounts(isClientView);
   const [menu, setMenu] = useState<string | null>(null);
   const navRef = useRef<HTMLElement>(null);
 
-  const currentItem = itemForLocation(allItems, location);
-  const openItem = allItems.find((i) => i.key === menu) ?? null;
+  const current = matchLocation(groups, location)?.item.key ?? null;
 
   // The menu floats over the page: picking a page, clicking away or Esc closes it.
   useEffect(() => setMenu(null), [location]);
@@ -406,7 +417,9 @@ export function AppNav() {
       if (navRef.current && !navRef.current.contains(e.target as Node)) setMenu(null);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenu(null);
+      if (e.key !== "Escape") return;
+      setMenu(null);
+      navRef.current?.querySelector<HTMLElement>(`[data-testid="nav-section-${menu}"]`)?.focus();
     };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
@@ -416,56 +429,71 @@ export function AppNav() {
     };
   }, [menu]);
 
-  const toggle = (key: string) => setMenu(menu === key ? null : key);
-
   return (
-    <nav ref={navRef} className="relative z-40 hidden h-full shrink-0 md:flex" aria-label="Main">
-      {/* Rail */}
-      <div className="flex w-[76px] flex-col items-center border-r border-foreground/15 bg-card">
-        <Link
-          href={isClientView ? "/dashboard" : "/admin"}
-          title={workspaceName || "GovernmentAffairs.io"}
-          className="mt-3 mb-2 shrink-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <GaMark size={34} />
-        </Link>
+    <nav
+      ref={navRef}
+      aria-label="Main"
+      className="ga-ui relative z-40 flex h-full w-[208px] shrink-0 flex-col border-r border-transparent bg-[#14263e] text-[#c4d1df] dark:border-white/10 dark:bg-[#0c1828] max-[1100px]:w-[180px] max-[760px]:w-[62px]"
+    >
+      <Link
+        href={isClientView ? "/dashboard" : "/admin"}
+        aria-label="GovernmentAffairs.io home"
+        className="mx-4 mb-[22px] mt-6 flex items-center gap-2.5 rounded-md text-white max-[760px]:mx-auto max-[760px]:mb-3 max-[760px]:mt-[15px]"
+      >
+        <GaMark size={34} inverted />
+        <span className="text-[14px] font-bold leading-[1.3] tracking-[-0.3px] max-[760px]:hidden">
+          Government
+          <br />
+          Affairs
+        </span>
+      </Link>
 
-        <div className="flex w-full flex-1 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden py-1">
-          {groups.filter((g) => !g.mobileOnly).map((g, gi) => (
-            <div key={g.label ?? gi} className="flex w-full flex-col items-center gap-0.5">
-              {gi > 0 && <div className="my-1.5 h-px w-10 bg-foreground/20" aria-hidden />}
-              {g.items.map((item) => (
-                <RailButton
-                  key={item.key}
-                  item={item}
-                  current={currentItem === item.key}
-                  menuOpen={menu === item.key}
-                  onOpenMenu={() => toggle(item.key)}
-                />
-              ))}
-            </div>
-          ))}
-        </div>
-
-        {/* Settings and the account menu live in the top bar (top right). */}
-      </div>
-
-      {/* Floating menu — overlays the page instead of pushing it */}
-      {openItem && (
-        <div
-          role="menu"
-          aria-label={openItem.label}
-          className="absolute left-[76px] top-0 flex h-full w-60 flex-col border-r border-foreground/15 bg-card shadow-xl animate-in fade-in-0 slide-in-from-left-2 duration-150"
-        >
-          <div className="px-4 pb-3 pt-4">
-            <p className="text-[15px] font-bold tracking-tight">{openItem.label}</p>
-            {workspaceName && <p className="truncate text-xs text-muted-foreground">{workspaceName}</p>}
-          </div>
-          <div className="flex-1 overflow-y-auto px-2 pb-4">
-            <PageLinks pages={openItem.pages} location={location} onNavigate={() => setMenu(null)} />
-          </div>
+      {workspaceName && (
+        <div className="mx-3.5 mb-3 rounded-md border border-[#43546a] px-2.5 py-[9px] text-[12px] text-[#e7edf3] max-[760px]:hidden" data-testid="nav-practice">
+          {isClientView ? "Your practice" : "Signed in to"}
+          <b className="block break-words text-[13px] leading-snug text-white">{workspaceName}</b>
         </div>
       )}
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-3.5 pb-4 pt-1.5 max-[760px]:px-2">
+        {groups.map((g) => (
+          <div key={g.label} className={g.foot ? "mt-auto pt-3" : "mb-3"}>
+            {!g.foot && (
+              <p className="px-[9px] pb-[5px] pt-2 text-[10px] font-bold uppercase tracking-[1.2px] text-[#93a8bf] max-[760px]:hidden">{g.label}</p>
+            )}
+            <ul className="space-y-0.5" aria-label={g.label}>
+              {g.items.map((item) => (
+                <NavRow
+                  key={item.key}
+                  item={item}
+                  current={current === item.key}
+                  menuOpen={menu === item.key}
+                  onToggleMenu={() => setMenu(menu === item.key ? null : item.key)}
+                  // The page you're on has nothing unseen.
+                  count={item.count && current !== item.key ? counts[item.count.feed] ?? 0 : 0}
+                  location={location}
+                >
+                  {/* Overlays the page instead of pushing it. */}
+                  {menu === item.key && (
+                    <div
+                      id={`nav-menu-${item.key}`}
+                      className="absolute left-full top-0 flex h-full w-60 flex-col border-r bg-card text-foreground shadow-xl animate-in fade-in-0 slide-in-from-left-2 duration-150"
+                    >
+                      <div className="px-4 pb-3 pt-6">
+                        <p className="text-[15px] font-bold tracking-tight">{item.label}</p>
+                        {workspaceName && <p className="truncate text-xs text-muted-foreground">{workspaceName}</p>}
+                      </div>
+                      <div className="flex-1 overflow-y-auto px-2 pb-4 pt-1">
+                        <PageLinks pages={item.pages} location={location} onNavigate={() => setMenu(null)} />
+                      </div>
+                    </div>
+                  )}
+                </NavRow>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
     </nav>
   );
 }
@@ -478,7 +506,7 @@ export function MobileNav({ open, onOpenChange }: { open: boolean; onOpenChange:
   const close = () => onOpenChange(false);
   const listed = new Set<string>();
   const sections = [
-    ...groups.map((g) => ({ label: g.label ?? "", pages: g.items.flatMap((i) => i.pages) })),
+    ...groups.map((g) => ({ label: g.label, pages: g.items.flatMap((i) => i.pages) })),
     ...(isClientView ? [{ label: "Settings", pages: SETTINGS_ITEM.pages }] : []),
   ]
     .map((sec) => ({
@@ -489,7 +517,7 @@ export function MobileNav({ open, onOpenChange }: { open: boolean; onOpenChange:
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="left" className="flex w-72 flex-col gap-0 p-0">
+      <SheetContent side="left" className="ga-ui flex w-72 flex-col gap-0 p-0">
         <SheetTitle className="sr-only">Menu</SheetTitle>
         <div className="flex items-center gap-2.5 border-b px-4 py-4">
           <GaMark size={30} />
@@ -512,10 +540,11 @@ export function MobileNav({ open, onOpenChange }: { open: boolean; onOpenChange:
         </div>
         <div className="flex items-center gap-3 border-t px-4 py-3">
           <UserMenu side="top" />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold">{displayName}</p>
             <p className="truncate text-xs text-muted-foreground">{roleLabel}</p>
           </div>
+          <ThemeToggle />
         </div>
       </SheetContent>
     </Sheet>

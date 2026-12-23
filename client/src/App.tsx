@@ -3,15 +3,14 @@ import { queryClient, apiRequest } from "./lib/queryClient";
 import { QueryClientProvider, useQuery, useMutation } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { AppNav, MobileNav, UserMenu } from "@/components/app-nav";
-import { TopBarLinks } from "@/components/top-bar-links";
+import { AppNav, Breadcrumb, MobileNav, UserMenu } from "@/components/app-nav";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useAuth } from "@/hooks/use-auth";
 import { useEffect, useState } from "react";
-import { Users, X, Eye, Menu } from "lucide-react";
+import { Users, X, Eye, Menu, MessageSquareText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { GlobalAIChat } from "@/components/global-ai-chat";
+import { GlobalAIChat, openAIChat } from "@/components/global-ai-chat";
 import { GlobalSearch } from "@/components/global-search";
 
 import { ErrorBoundary } from "@/components/error-boundary";
@@ -287,24 +286,36 @@ function AuthenticatedLayout() {
               </div>
             </div>
           )}
-          <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b bg-card px-3 sm:px-4">
+          <header className="ga-ui flex h-[69px] shrink-0 items-center gap-3 border-b bg-card px-[30px] text-foreground max-[1100px]:px-[22px] max-[760px]:h-[58px] max-[760px]:gap-2 max-[760px]:px-3">
             <Button
               variant="ghost"
               size="icon"
-              className="text-muted-foreground md:hidden"
+              className="shrink-0 text-muted-foreground min-[761px]:hidden"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open menu"
               data-testid="button-sidebar-toggle"
             >
               <Menu className="h-5 w-5" />
             </Button>
-            <TopBarLinks />
-            <div className="flex min-w-0 flex-1 justify-center px-2">
+            <Breadcrumb />
+            <div className="ml-auto w-full min-w-0 max-w-[480px]">
               <GlobalSearch />
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
+              {/* Below 1024px GlobalAIChat shows its own button. */}
+              <Button
+                variant="outline"
+                className="hidden text-[13px] lg:inline-flex"
+                onClick={() => openAIChat()}
+                data-testid="topnav-research-assistant"
+              >
+                <MessageSquareText className="text-primary" />
+                Research assistant
+              </Button>
               <GlobalAIChat />
-              <ThemeToggle />
+              <span className="max-[760px]:hidden">
+                <ThemeToggle />
+              </span>
               <UserMenu />
             </div>
           </header>

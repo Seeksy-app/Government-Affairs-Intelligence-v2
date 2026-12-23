@@ -439,8 +439,10 @@ function tidyMarkdown(content: string): string {
       if (/^\s*(>\s*)*([-*_]\s*){2,}$/.test(line)) return line.trimStart().startsWith(">") ? ">" : "";
       return line
         .replace(/^(\s*(?:>\s*)*)•\s*/, "$1- ")
-        // Bare links read better as the site's name.
-        .replace(/(^|[\s(])(https?:\/\/[^\s<>)\]]*[^\s<>)\].,;:!?])/g, (whole, before, url) => {
+        // Bare links read better as the site's name. "](" is a link that already
+        // has its text: left alone.
+        .replace(/(^|\]\(|[\s(])(https?:\/\/[^\s<>)\]]*[^\s<>)\].,;:!?])/g, (whole, before, url) => {
+          if (before === "](") return whole;
           try {
             return `${before}[${new URL(url).hostname.replace(/^www\./, "")}](${url})`;
           } catch {

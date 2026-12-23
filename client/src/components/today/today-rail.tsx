@@ -5,6 +5,7 @@ import { formatDistanceToNow } from "date-fns";
 import { BarChart3, Briefcase, ChevronRight, FileText, ScrollText, Users } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Panel, PanelHead, TEXT_LINK } from "@/components/workspace";
 import { useAuth } from "@/hooks/use-auth";
 import { formatVolume } from "@/lib/kalshi-visuals";
 import type { Brief, ConcernLevel } from "@shared/schema";
@@ -50,9 +51,8 @@ export function AtAGlance() {
   ];
 
   return (
-    <Card>
-      <CardContent className="p-0">
-        <RailLabel>At a glance</RailLabel>
+    <Panel>
+        <PanelHead title="At a glance" />
         <div className="divide-y">
           {rows.map((r) => (
             <Link
@@ -73,8 +73,7 @@ export function AtAGlance() {
             </Link>
           ))}
         </div>
-      </CardContent>
-    </Card>
+    </Panel>
   );
 }
 
@@ -172,18 +171,16 @@ export function MarketsPanel() {
   });
 
   return (
-    <Card data-testid="section-predictions">
-      <CardContent className="p-0">
-        <RailLabel
+    <Panel testId="section-predictions">
+        <PanelHead
+          title="Prediction markets"
           action={
-            <Link href="/predictions" className="text-xs font-semibold text-primary hover:underline" data-testid="link-view-all-predictions">
+            <Link href="/predictions" className={TEXT_LINK} data-testid="link-view-all-predictions">
               View all
             </Link>
           }
-        >
-          Prediction markets
-        </RailLabel>
-        <div className="flex gap-1 overflow-x-auto px-4 pb-2" role="tablist" aria-label="Market category">
+        />
+        <div className="flex gap-1 overflow-x-auto px-4 pb-2 pt-3" role="tablist" aria-label="Market category">
           {MARKET_CATEGORIES.map((c) => (
             <button
               key={c.id}
@@ -239,7 +236,6 @@ export function MarketsPanel() {
             })}
           </div>
         )}
-      </CardContent>
-    </Card>
+    </Panel>
   );
 }

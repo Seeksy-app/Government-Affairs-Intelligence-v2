@@ -43,7 +43,7 @@ import type { ClientPortal } from "@shared/schema";
 import { PageHeader, PageShell, SectionHeader, type HeaderStat } from "@/components/page-header";
 import { EmptyState } from "@/components/empty-state";
 
-interface CommitteeMeeting {
+export interface CommitteeMeeting {
   eventId: number;
   chamber: string;
   congress: number;
@@ -78,7 +78,7 @@ interface CalendarPeriod {
   description: string;
 }
 
-interface CongressionalCalendar {
+export interface CongressionalCalendar {
   congress: number;
   session: number;
   year: number;
@@ -89,12 +89,12 @@ interface CongressionalCalendar {
   today: string;
 }
 
-type Chamber = "house" | "senate";
+export type Chamber = "house" | "senate";
 type When = "upcoming" | "past";
 type TypeFilter = "all" | "hearing" | "markup" | "other";
 
 const CHAMBER_KEY = "ga.hearings.chamber";
-const CHAMBER_LABEL: Record<Chamber, string> = { house: "House", senate: "Senate" };
+export const CHAMBER_LABEL: Record<Chamber, string> = { house: "House", senate: "Senate" };
 
 const BAND_TAB =
   "rounded-md px-3 py-1 text-white/75 hover:text-white data-[state=active]:bg-white data-[state=active]:text-[#14253D] data-[state=active]:shadow-sm";
@@ -109,7 +109,7 @@ const ET = "America/New_York";
 const etDayFmt = new Intl.DateTimeFormat("en-US", { timeZone: ET, year: "numeric", month: "2-digit", day: "2-digit" });
 const etTimeFmt = new Intl.DateTimeFormat("en-US", { timeZone: ET, hour: "numeric", minute: "2-digit" });
 
-function etDayKey(iso: string | null | undefined): string | null {
+export function etDayKey(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
@@ -119,13 +119,13 @@ function etDayKey(iso: string | null | undefined): string | null {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
-function etTime(iso: string | null | undefined): string | null {
+export function etTime(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? null : etTimeFmt.format(d);
 }
 
-function shortDay(dateStr: string): string {
+export function shortDay(dateStr: string): string {
   return format(parseISO(dateStr), "EEE, MMM d");
 }
 
@@ -146,15 +146,15 @@ function typeOf(m: CommitteeMeeting): Exclude<TypeFilter, "all"> {
   return "other";
 }
 
-function isCanceled(m: CommitteeMeeting) {
+export function isCanceled(m: CommitteeMeeting) {
   return (m.meetingStatus || "").toLowerCase() === "canceled" || (m.meetingStatus || "").toLowerCase() === "cancelled";
 }
 
-function meetingUrl(m: CommitteeMeeting) {
+export function meetingUrl(m: CommitteeMeeting) {
   return `https://www.congress.gov/event/${m.congress || 119}th-congress/${(m.chamber || "house").toLowerCase()}-event/${m.eventId}`;
 }
 
-function sessionStatus(cal: CongressionalCalendar | undefined): string | null {
+export function sessionStatus(cal: CongressionalCalendar | undefined): string | null {
   if (!cal) return null;
   const cur = cal.currentPeriod;
   const next = cal.nextPeriod;
@@ -168,9 +168,9 @@ function sessionStatus(cal: CongressionalCalendar | undefined): string | null {
   return null;
 }
 
-const MEETINGS_REFRESH_MS = 10 * 60 * 1000;
+export const MEETINGS_REFRESH_MS = 10 * 60 * 1000;
 
-async function fetchMeetingsWithStatus(chamber: Chamber, fresh = false): Promise<{ meetings: CommitteeMeeting[]; stale: boolean }> {
+export async function fetchMeetingsWithStatus(chamber: Chamber, fresh = false): Promise<{ meetings: CommitteeMeeting[]; stale: boolean }> {
   const params = new URLSearchParams({ chamber, limit: "40" });
   if (fresh) params.set("fresh", "1");
   const res = await fetch(`/api/congress/schedule/committee-meetings?${params}`, { credentials: "include" });
@@ -180,7 +180,7 @@ async function fetchMeetingsWithStatus(chamber: Chamber, fresh = false): Promise
 }
 
 
-function readChamber(): Chamber {
+export function readChamber(): Chamber {
   try {
     return localStorage.getItem(CHAMBER_KEY) === "senate" ? "senate" : "house";
   } catch {

@@ -21,9 +21,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
-  Sun,
-  Sunrise,
-  Sunset,
   ExternalLink,
   FileText,
   Users,
@@ -31,15 +28,18 @@ import {
   Clock,
   Info,
   RefreshCw,
-  ChevronRight,
+  Megaphone,
   Loader2,
   ShieldQuestion,
 } from "lucide-react";
 import { useAskBrief } from "@/components/briefs/ask-box";
-import { PageHeader } from "@/components/page-header";
 import { AtAGlance, MarketsPanel } from "@/components/today/today-rail";
 import { RecentQuestions } from "@/components/today/recent-questions";
-import { BannerWeather } from "@/components/today/banner-weather";
+import { BannerWeather, DcOutlookPanel } from "@/components/today/banner-weather";
+import { AddToStrategy } from "@/components/add-to-strategy";
+import { AskPanel } from "@/components/today/ask-panel";
+import { CapitolCalendar } from "@/components/today/capitol-calendar";
+import { PageTitle, Panel, PanelHead, StatusStrip, TEXT_LINK, WorkspacePage } from "@/components/workspace";
 import { SetupInvite, WelcomeCard } from "@/components/today/setup-cards";
 import { Shortcuts } from "@/components/today/shortcuts";
 import { CardReplies } from "@/components/today/card-replies";
@@ -88,6 +88,7 @@ interface BriefResult {
 interface UserRole {
   isSuperAdmin: boolean;
   clientId?: string;
+  clientName?: string;
   impersonatingClientId?: string;
   impersonatingClientName?: string;
 }
@@ -107,19 +108,12 @@ function scoreColor(score: number) {
   return "bg-muted text-muted-foreground border-border";
 }
 
-// Left accent bar per relevance tier — the card's at-a-glance signal.
-function accentClass(score: number) {
-  if (score >= 70) return "border-l-primary";
-  if (score >= 40) return "border-l-primary/35";
-  return "border-l-border";
-}
-
-// The brief's identity follows the clock (matches the dashboard header).
+// The brief's identity follows the clock.
 function getBriefIdentity() {
   const hour = new Date().getHours();
-  if (hour < 12) return { label: "Morning Brief", Icon: Sunrise };
-  if (hour < 17) return { label: "Afternoon Brief", Icon: Sun };
-  return { label: "Evening Brief", Icon: Sunset };
+  if (hour < 12) return { label: "morning brief", greeting: "Good morning" };
+  if (hour < 17) return { label: "afternoon brief", greeting: "Good afternoon" };
+  return { label: "evening brief", greeting: "Good evening" };
 }
 
 function getTodayLine() {
@@ -279,65 +273,149 @@ function ItemPanel({
 
 // ─── Item Card ────────────────────────────────────────────────────────────────
 
+const typeLabel = (item: RankedItem) => (item.type === "press_release" ? "Press Release" : "News");
+
+function ItemMeta({ item }: { item: RankedItem }) {
+  return (
+    <p className="text-[12px] text-muted-foreground">
+      <span className="font-semibold">{item.source}</span>
+      {item.publishedAt && ` · ${formatDate(item.publishedAt)}`} · {typeLabel(item)}
+    </p>
+  );
+}
+
+// One ranked item: "feature" is the brief's lead, "row" is everything else.
 function ItemCard({
   item,
-  highlight,
+  variant,
   onClick,
+  onAsk,
+  isAsking,
 }: {
   item: RankedItem;
-  highlight: boolean;
+  variant: "feature" | "row";
   onClick: () => void;
+  onAsk?: () => void;
+  isAsking?: boolean;
 }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`w-full text-left rounded-lg border border-l-[3px] bg-card shadow-sm transition-colors group hover:border-primary/30 ${accentClass(
-        item.score,
-      )} ${highlight ? "p-5" : "p-4"}`}
-    >
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-2 flex-wrap">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              {item.source}
-            </span>
-            {item.publishedAt && (
-              <>
-                <span className="text-muted-foreground/40 text-xs">·</span>
-                <span className="text-xs text-muted-foreground">
-                  {formatDate(item.publishedAt)}
-                </span>
-              </>
-            )}
-            <Badge variant="outline" className="text-[10px] py-0 px-1.5">
-              {item.type === "press_release" ? "Press Release" : "News"}
-            </Badge>
+  const score = (
+    <ScoreBadge score={item.score} className={`min-w-[2.25rem] px-1.5 py-0.5 text-[13px] font-bold ${scoreColor(item.score)}`} />
+  );
+
+  if (variant === "feature") {
+    return (
+      <article className="border-l-4 border-l-[#b47829] p-5 max-[760px]:p-4" data-testid="brief-lead">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <span className="rounded bg-[#f5ebdc] px-2 py-1 text-[11px] font-bold uppercase leading-none tracking-[0.4px] text-[#8d5b21] dark:bg-amber-400/15 dark:text-amber-200">
+            Top priority
+          </span>
+          <ItemMeta item={item} />
+          <span className="ml-auto">{score}</span>
+        </div>
+        <h3 className="mb-2 mt-2.5 break-words text-[23px] font-bold leading-[1.3] tracking-[-0.3px] max-[760px]:text-[20px]">{item.title}</h3>
+        {item.summary && <p className="line-clamp-3 max-w-[800px] text-[14px] leading-[1.55] text-muted-foreground">{item.summary}</p>}
+        {item.whyItMatters && (
+          <div className="my-3.5 rounded-md bg-[#f5f8fb] px-3.5 py-3 dark:bg-muted/60">
+            <p className="text-[11px] font-bold uppercase tracking-[0.4px] text-primary">Why it matters</p>
+            <p className="mt-0.5 text-[14px]">{item.whyItMatters}</p>
           </div>
-          <p
-            className={`font-semibold leading-snug group-hover:text-primary transition-colors ${
-              highlight ? "text-base line-clamp-3" : "text-sm line-clamp-2"
-            }`}
-          >
-            {item.title}
-          </p>
-          {item.whyItMatters && (
-            <p className="text-xs text-muted-foreground mt-2 line-clamp-2 leading-relaxed border-l-2 border-primary/20 pl-2.5">
-              {item.whyItMatters}
-            </p>
+        )}
+        <div className="mt-3.5 flex flex-wrap items-start gap-2.5">
+          <Button size="sm" className="text-[13px]" onClick={onClick} data-testid="button-lead-read">
+            Read analysis
+          </Button>
+          {item.url && (
+            <Button size="sm" variant="outline" className="text-[13px]" asChild>
+              <a href={item.url} target="_blank" rel="noopener noreferrer" data-testid="link-lead-source">
+                <ExternalLink />
+                View source
+              </a>
+            </Button>
           )}
-        </div>
-        <div className="flex flex-col items-end gap-2 shrink-0">
-          <ScoreBadge
-            score={item.score}
-            className={`min-w-[2.25rem] px-1.5 py-0.5 text-sm font-bold ${scoreColor(
-              item.score,
-            )}`}
+          <Button size="sm" variant="outline" className="text-[13px]" onClick={onAsk} disabled={isAsking} data-testid="button-lead-ask">
+            {isAsking ? <Loader2 className="animate-spin" /> : <ShieldQuestion />}
+            Should I be worried?
+          </Button>
+          <AddToStrategy
+            key={item.id}
+            question={item.title}
+            answer={strategyNotes(item)}
+            staffers={[]}
+            prominent={false}
+            onView={() => {}}
+            contentLabel="This story, with its source link"
+            contentSource={`${typeLabel(item)} from ${item.source}`}
           />
-          <ChevronRight className="h-4 w-4 text-muted-foreground/0 group-hover:text-muted-foreground/70 transition-colors" />
         </div>
+      </article>
+    );
+  }
+
+  const Icon = item.type === "press_release" ? Megaphone : FileText;
+  return (
+    <li className="group relative flex items-start gap-3 px-[18px] py-[13px] transition-colors hover:bg-muted/50 max-[760px]:px-3.5">
+      <span className="mt-0.5 grid h-[31px] w-[31px] shrink-0 place-items-center rounded-md bg-[#edf4fa] text-[#36779e] dark:bg-muted dark:text-primary max-[760px]:hidden">
+        <Icon className="h-[17px] w-[17px]" strokeWidth={1.65} aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        {/* The button covers the row; the score above it keeps its own tooltip. */}
+        <button
+          type="button"
+          onClick={onClick}
+          className="block w-full break-words text-left text-[14px] font-semibold leading-snug after:absolute after:inset-0 group-hover:text-primary"
+          data-testid={`brief-item-${item.id}`}
+        >
+          {item.title}
+        </button>
+        <ItemMeta item={item} />
+        {item.whyItMatters && <p className="mt-1 line-clamp-2 text-[13px] text-muted-foreground">{item.whyItMatters}</p>}
       </div>
-    </button>
+      <span className="relative z-10 shrink-0">{score}</span>
+    </li>
+  );
+}
+
+/** What "Add to your strategy" keeps: the analysis and its source. */
+function strategyNotes(item: RankedItem) {
+  return [
+    item.whyItMatters && `**Why it matters:** ${item.whyItMatters}`,
+    item.summary,
+    `Source: ${item.url ? `[${item.source}](${item.url})` : item.source}${item.publishedAt ? `, ${formatDate(item.publishedAt)}` : ""}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+// ─── Summary row ──────────────────────────────────────────────────────────────
+
+const twoDigits = (n: number) => (n > 0 && n < 10 ? `0${n}` : n.toLocaleString());
+
+function BriefSummary({ brief }: { brief: BriefResult }) {
+  const top = brief.highRelevance.length;
+  const stats = [
+    { n: top, label: top === 1 ? "Top priority" : "Top priorities", note: top > 0 ? "Requires attention" : "Nothing urgent", gold: top > 0 },
+    { n: brief.worthWatching.length, label: "Worth watching", note: "Relevant developments" },
+    { n: brief.scoringMetadata.totalItemsConsidered, label: "Items reviewed", note: "News and agency releases" },
+  ];
+  return (
+    <dl className="mb-5 grid grid-cols-3 overflow-hidden rounded-lg border bg-card max-[760px]:grid-cols-1" data-testid="brief-summary">
+      {stats.map((s, i) => (
+        <div
+          key={s.label}
+          className={`flex items-center gap-[15px] px-[23px] py-4 max-[1100px]:px-4 max-[760px]:px-[15px] max-[760px]:py-[11px] ${
+            i > 0 ? "border-l max-[760px]:border-l-0 max-[760px]:border-t" : ""
+          }`}
+        >
+          <dd className={`order-first min-w-[2ch] text-[32px] font-bold leading-none tracking-[-1px] tabular-nums ${s.gold ? "text-[#a06827] dark:text-amber-300" : ""}`}>
+            {twoDigits(s.n)}
+          </dd>
+          <dt className="min-w-0">
+            <span className="block text-[14px] font-bold">{s.label}</span>
+            <span className="block text-[12px] text-muted-foreground">{s.note}</span>
+          </dt>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -345,17 +423,23 @@ function ItemCard({
 
 function BriefSkeleton() {
   return (
-    <div className="space-y-3">
-      {[1, 2, 3].map((i) => (
-        <div key={i} className="rounded-lg border p-4 space-y-2">
-          <Skeleton className="h-3 w-24" />
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-3 w-3/4" />
-        </div>
-      ))}
-    </div>
+    <Panel>
+      <PanelHead size="lg" title="What matters most" />
+      <div className="space-y-6 p-5" aria-busy="true" aria-label="Loading your brief">
+        {[1, 2, 3].map((i) => (
+          <div key={i} className="space-y-2">
+            <Skeleton className="h-3 w-24" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-3 w-3/4" />
+          </div>
+        ))}
+      </div>
+    </Panel>
   );
 }
+
+/** Worth watching starts short; "View all" shows the rest in place. */
+const WATCHING_SHOWN = 5;
 
 // ─── Main page ────────────────────────────────────────────────────────────────
 
@@ -365,6 +449,7 @@ export default function MorningBriefPage() {
   const [selectedItem, setSelectedItem] = useState<RankedItem | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [showAllWatching, setShowAllWatching] = useState(false);
   const { toast } = useToast();
   const search = useSearch();
   const [welcome, setWelcome] = useState(() => new URLSearchParams(search).get("welcome") === "1");
@@ -388,6 +473,7 @@ export default function MorningBriefPage() {
   const {
     data: brief,
     isLoading,
+    isFetching,
     error,
     refetch,
   } = useQuery<BriefResult>({
@@ -454,177 +540,188 @@ export default function MorningBriefPage() {
     ask.mutate({ question, clientContext: contextFor(item) });
   }
 
-  const generatedAt = brief?.generatedAt
-    ? new Date(brief.generatedAt).toLocaleTimeString("en-US", {
-        hour: "numeric",
-        minute: "2-digit",
-      })
-    : null;
+  // Ask for a fresh ranking (the page normally shows the last one instantly).
+  async function handleRefresh() {
+    setRefreshing(true);
+    try {
+      const res = await fetch(`/api/morning-brief/${effectiveClientId}?fresh=1`, { credentials: "include" });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message ?? `${res.status}`);
+      queryClient.setQueryData(["/api/morning-brief", effectiveClientId], await res.json());
+    } catch (err) {
+      // Keep the current brief on screen; just say the refresh didn't work.
+      toast({ title: "Couldn't refresh the brief", description: (err as Error).message, variant: "destructive" });
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
-  const { label: briefLabel } = getBriefIdentity();
-  const greeting = briefLabel.startsWith("Morning") ? "Good morning" : briefLabel.startsWith("Afternoon") ? "Good afternoon" : "Good evening";
+  const generated = brief?.generatedAt ? new Date(brief.generatedAt) : null;
+  const generatedAt = generated?.toLocaleString("en-US", {
+    // A brief from an earlier day says which day.
+    ...(generated.toDateString() === new Date().toDateString() ? {} : { month: "short", day: "numeric" }),
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
+  const { label: briefLabel, greeting } = getBriefIdentity();
+  const windowHours = brief?.scoringMetadata.windowUsedHours;
+  const practice = brief?.clientName ?? userRole?.impersonatingClientName ?? userRole?.clientName ?? setup?.firmName;
+  const [lead, ...otherPriorities] = brief?.highRelevance ?? [];
+  const watching = brief?.worthWatching ?? [];
+  const watchingShown = showAllWatching ? watching : watching.slice(0, WATCHING_SHOWN);
 
   // A firm with no profile can't have a brief yet: set it up first.
   if (setup?.needsOnboarding) return <Redirect to="/onboarding" />;
 
   return (
-    <div className="min-h-screen bg-background">
-      <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-10 lg:py-8 xl:px-14 2xl:px-20">
-        {/* Today: the Morning Brief is the page; the rail keeps the at-a-glance pieces.
-            The greeting sits on a Capitol Navy banner — the page's one splash of color. */}
-        <div className="ga-band relative mb-8 overflow-clip rounded-xl px-6 py-6 text-white sm:px-8">
-          <div aria-hidden className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-[#078ACB]/25 blur-3xl" />
-          <div className="relative flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6CC3EE]">{getTodayLine()}</p>
-              <h1 className="mt-1 text-[28px] font-bold leading-tight tracking-tight text-white" data-testid="text-dashboard-title">
-                {greeting}
-                {user?.firstName ? `, ${user.firstName}` : ""}
-              </h1>
-              <p className="mt-1 max-w-3xl text-sm text-white/75">
-                <span data-testid="text-brief-title">Your {briefLabel.toLowerCase()}</span> for{" "}
-                <span className="font-semibold text-white">{brief?.clientName ?? "your firm"}</span>, ranked from the last{" "}
-                {brief?.scoringMetadata.windowUsedHours ?? 48} hours of news and agency press releases
-                {generatedAt && <> · updated {generatedAt}</>}
-              </p>
-              {brief && (
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-[#078ACB] px-2.5 py-1 text-xs font-semibold text-white">
-                    {brief.highRelevance.length} top priorit{brief.highRelevance.length === 1 ? "y" : "ies"}
-                  </span>
-                  <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold text-white/85">
-                    {brief.worthWatching.length} worth watching
-                  </span>
-                  <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold text-white/85">
-                    {brief.scoringMetadata.totalItemsConsidered} items reviewed
-                  </span>
-                  <button
-                    type="button"
-                    disabled={refreshing}
-                    onClick={async () => {
-                      // Ask for a fresh ranking (the page normally shows the last one instantly).
-                      setRefreshing(true);
-                      try {
-                        const res = await fetch(`/api/morning-brief/${effectiveClientId}?fresh=1`, { credentials: "include" });
-                        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message ?? `${res.status}`);
-                        queryClient.setQueryData(["/api/morning-brief", effectiveClientId], await res.json());
-                      } catch (err) {
-                        // Keep the current brief on screen; just say the refresh didn't work.
-                        toast({ title: "Couldn't refresh the brief", description: (err as Error).message, variant: "destructive" });
-                      } finally {
-                        setRefreshing(false);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-                    data-testid="button-refresh-brief"
-                  >
-                    <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
-                    {refreshing ? "Refreshing…" : "Refresh"}
-                  </button>
-                </div>
-              )}
+    <WorkspacePage>
+      <StatusStrip status={<BannerWeather />}>
+        {getTodayLine()}
+        {practice && (
+          <>
+            {" · "}
+            <b className="font-bold">{practice}</b>
+          </>
+        )}
+      </StatusStrip>
+
+      <PageTitle
+        testId="text-dashboard-title"
+        eyebrow="Your daily intelligence briefing"
+        title={`${greeting}${user?.firstName ? `, ${user.firstName}` : ""}.`}
+        description={
+          <>
+            <span data-testid="text-brief-title">Your {briefLabel}</span> for{" "}
+            <span className="font-semibold text-foreground">{practice ?? "your firm"}</span>, ranked from
+            {windowHours ? ` the last ${windowHours} hours of` : ""} news and agency press releases.
+          </>
+        }
+        action={
+          brief && (
+            <Button variant="outline" className="text-[13px]" disabled={refreshing} onClick={handleRefresh} data-testid="button-refresh-brief">
+              <RefreshCw className={refreshing ? "animate-spin" : ""} />
+              {refreshing ? "Refreshing…" : `Refresh · ${generatedAt}`}
+            </Button>
+          )
+        }
+      />
+
+      {brief && <BriefSummary brief={brief} />}
+
+      <div className="grid grid-cols-[minmax(0,1fr)_310px] items-start gap-5 max-[1100px]:grid-cols-[minmax(0,1fr)_265px] max-[760px]:grid-cols-1">
+        <div className="min-w-0 space-y-[17px]" data-testid="section-morning-brief">
+          {/* Shown once, right after onboarding. */}
+          {welcome && setup && (
+            <WelcomeCard
+              clients={setup.clients}
+              onDismiss={() => {
+                setWelcome(false);
+                window.history.replaceState(null, "", window.location.pathname);
+              }}
+            />
+          )}
+
+          {isLoading && <BriefSkeleton />}
+
+          {/* No client context */}
+          {!isLoading && userRole && !effectiveClientId && (
+            <div className="rounded-lg border border-dashed bg-card p-8 text-center">
+              <AlertCircle className="mx-auto mb-3 h-8 w-8 text-muted-foreground" />
+              <p className="mb-1 text-[14px] font-semibold">No client context</p>
+              <p className="text-[13px] text-muted-foreground">Impersonate a client from the Admin panel to view their morning brief.</p>
             </div>
-            {/* The forecast always shows; the weather answer only moves the alerts card. */}
-            <BannerWeather />
-          </div>
-        </div>
+          )}
 
-        <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="min-w-0">
-            {welcome && setup ? (
-              <WelcomeCard
-                clients={setup.clients}
-                onDismiss={() => {
-                  setWelcome(false);
-                  window.history.replaceState(null, "", window.location.pathname);
-                }}
-              />
-            ) : (
-              setup && !setup.onboarded && <SetupInvite />
-            )}
-            <CardReplies />
-            <RecentQuestions />
-            <Shortcuts />
-          <div className="min-w-0" data-testid="section-morning-brief">
-            {/* Loading */}
-            {isLoading && (
-              <div>
-                <Skeleton className="h-4 w-32 mb-3" />
-                <BriefSkeleton />
+          {/* Error (a brief that loaded earlier stays below) */}
+          {!isLoading && error && (
+            <div className="flex gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4" role="alert">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
+              <div className="min-w-0">
+                <p className="text-[14px] font-semibold text-destructive">Couldn't load the brief</p>
+                <p className="mt-0.5 break-words text-[13px] text-muted-foreground">{(error as Error).message}</p>
+                <Button variant="outline" size="sm" className="mt-3" onClick={() => refetch()} disabled={isFetching} data-testid="button-retry-brief">
+                  {isFetching ? "Trying…" : "Try again"}
+                </Button>
               </div>
-            )}
+            </div>
+          )}
 
-            {/* No client context */}
-            {!isLoading && !effectiveClientId && (
-              <div className="rounded-lg border border-dashed p-8 text-center">
-                <AlertCircle className="h-8 w-8 text-muted-foreground mx-auto mb-3" />
-                <p className="text-sm font-medium mb-1">No client context</p>
-                <p className="text-xs text-muted-foreground">
-                  Impersonate a client from the Admin panel to view their morning brief.
-                </p>
-              </div>
-            )}
+          {brief && (
+            <>
+              <Panel testId="panel-top-priorities">
+                <PanelHead
+                  size="lg"
+                  title="What matters most"
+                  action={
+                    <span className="text-[11px] font-bold uppercase tracking-[1px] text-muted-foreground">Last {windowHours} hours</span>
+                  }
+                />
+                {lead ? (
+                  <ItemCard item={lead} variant="feature" onClick={() => openItem(lead)} onAsk={() => handleAsk(lead)} isAsking={ask.isPending} />
+                ) : (
+                  <p className="p-5 text-[14px] text-muted-foreground">
+                    Nothing urgent in this window — a quiet day for {brief.clientName}.
+                  </p>
+                )}
+                {otherPriorities.length > 0 && (
+                  <ul className="divide-y border-t" aria-label="More top priorities">
+                    {otherPriorities.map((item) => (
+                      <ItemCard key={item.id} item={item} variant="row" onClick={() => openItem(item)} />
+                    ))}
+                  </ul>
+                )}
+              </Panel>
 
-            {/* Error */}
-            {!isLoading && error && (
-              <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 flex gap-3">
-                <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-sm font-medium text-destructive">Couldn't load the brief</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">{(error as Error).message}</p>
-                </div>
-              </div>
-            )}
-
-            {/* Content */}
-            {!isLoading && brief && (
-              <div className="space-y-6">
-                {/* Priorities first, full width; the watch list below in two
-                    columns so neither side leaves a dead zone. */}
-                <div className="space-y-8">
-                  <section className="min-w-0">
-                    <h2 className="mb-3 text-lg font-semibold tracking-tight">Top priorities</h2>
-                    {brief.highRelevance.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">
-                        Nothing urgent in this window — a quiet day for {brief.clientName}.
-                      </p>
-                    ) : (
-                      <div className="space-y-3">
-                        {brief.highRelevance.map((item) => (
-                          <ItemCard key={item.id} item={item} highlight onClick={() => openItem(item)} />
-                        ))}
-                      </div>
-                    )}
-                  </section>
-
-                  {brief.worthWatching.length > 0 && (
-                    <section className="min-w-0">
-                      <h2 className="mb-3 text-lg font-semibold tracking-tight">Worth watching</h2>
-                      <div className="grid gap-3 lg:grid-cols-2">
-                        {brief.worthWatching.map((item) => (
-                          <ItemCard key={item.id} item={item} highlight={false} onClick={() => openItem(item)} />
-                        ))}
-                      </div>
-                    </section>
-                  )}
-                </div>
-
-                <p className="text-xs text-muted-foreground text-center pb-4">
+              <Panel testId="panel-worth-watching">
+                <PanelHead
+                  size="lg"
+                  title="Worth watching"
+                  action={
+                    watching.length > WATCHING_SHOWN && (
+                      <button
+                        type="button"
+                        className={TEXT_LINK}
+                        aria-expanded={showAllWatching}
+                        onClick={() => setShowAllWatching(!showAllWatching)}
+                        data-testid="button-watching-all"
+                      >
+                        {showAllWatching ? "Show fewer" : `View all ${watching.length}`}
+                      </button>
+                    )
+                  }
+                />
+                {watching.length > 0 ? (
+                  <ul className="divide-y">
+                    {watchingShown.map((item) => (
+                      <ItemCard key={item.id} item={item} variant="row" onClick={() => openItem(item)} />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="p-5 text-[14px] text-muted-foreground">Nothing else to watch right now.</p>
+                )}
+                <p className="border-t bg-muted/40 px-[18px] py-3 text-[12px] text-muted-foreground">
                   {brief.scoringMetadata.ignoredCount} lower-relevance items not shown
                 </p>
-              </div>
-            )}
-          </div>
+              </Panel>
+            </>
+          )}
 
-          </div>
-
-          <aside className="space-y-6">
-            {weatherPref === "often" && <WeatherWatchCard />}
-            <AtAGlance />
-            {weatherPref === "sometimes" && <WeatherWatchCard />}
-            {showMarkets && <MarketsPanel />}
-          </aside>
+          <RecentQuestions />
+          {setup && !setup.onboarded && !welcome && <SetupInvite />}
         </div>
+
+        <aside className="min-w-0 space-y-[17px]" aria-label="At a glance">
+          <CardReplies />
+          <AskPanel />
+          {weatherPref === "often" && <WeatherWatchCard />}
+          <CapitolCalendar />
+          <AtAGlance />
+          <Shortcuts />
+          {weatherPref === "sometimes" && <WeatherWatchCard />}
+          {/* The forecast always shows; the weather answer only moves the alerts card. */}
+          <DcOutlookPanel />
+          {showMarkets && <MarketsPanel />}
+        </aside>
       </div>
 
       {/* Side Panel */}
@@ -636,6 +733,6 @@ export default function MorningBriefPage() {
         onAsk={handleAsk}
         isAsking={ask.isPending}
       />
-    </div>
+    </WorkspacePage>
   );
 }
