@@ -15,6 +15,7 @@ import { US_STATES } from "@shared/bill-label";
 
 const USER_AGENT = "GovernmentAffairs.io weather-watch (support@governmentaffairs.io)";
 const CACHE_MS = 20 * 60 * 1000;
+const RETRY_MS = 2 * 60 * 1000; // after a failed fetch
 const FEMA_LOOKBACK_DAYS = 14;
 
 const TERRITORIES: Record<string, string> = { PR: "Puerto Rico", GU: "Guam", VI: "U.S. Virgin Islands", AS: "American Samoa", MP: "Northern Mariana Islands" };
@@ -77,7 +78,45 @@ interface RawData {
   fetchedAt: number;
 }
 
-let cache: RawData | null = null;
+// Each source is kept on its own, so one failure is retried soon without
+// asking the others again.
+interface Source {
+  value: any;
+  ok: boolean; // did the latest fetch work?
+  goodAt: number; // when `value` was fetched (0 = never)
+  nextAt: number;
+  inflight: Promise<void> | null;
+}
+const sources = new Map<string, Source>();
+
+/** A source's data: fresh, or the last good copy (null if there is none). */
+async function fromSource(name: string, load: () => Promise<any>, retryMs = RETRY_MS): Promise<Source> {
+  let s = sources.get(name);
+  if (!s) sources.set(name, (s = { value: null, ok: false, goodAt: 0, nextAt: 0, inflight: null }));
+  const src = s;
+  if (Date.now() >= src.nextAt) {
+    src.inflight ??= load()
+      .then(
+        (value) => {
+          src.value = value;
+          src.ok = true;
+          src.goodAt = Date.now();
+          src.nextAt = src.goodAt + CACHE_MS;
+        },
+        (err) => {
+          // Never log the AccuWeather URL: the key is in its query string.
+          console.warn(`[weather-watch] ${name} fetch failed:`, (err as Error)?.message);
+          src.ok = false;
+          src.nextAt = Date.now() + retryMs;
+        },
+      )
+      .finally(() => {
+        src.inflight = null;
+      });
+    await src.inflight;
+  }
+  return src;
+}
 
 async function getJson(url: string): Promise<any> {
   const ctrl = new AbortController();
@@ -132,8 +171,6 @@ async function fetchAccuWeather(): Promise<any | null> {
 }
 
 async function fetchRaw(): Promise<RawData> {
-  if (cache && Date.now() - cache.fetchedAt < CACHE_MS) return cache;
-
   const since = new Date(Date.now() - FEMA_LOOKBACK_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const femaUrl =
     "https://www.fema.gov/api/open/v2/DisasterDeclarationsSummaries" +
@@ -141,33 +178,27 @@ async function fetchRaw(): Promise<RawData> {
     "&$orderby=declarationDate%20desc&$top=200" +
     "&$select=femaDeclarationString,disasterNumber,state,declarationType,incidentType,declarationTitle,declarationDate,designatedArea";
 
-  const [nws, nhc, fema, dcf, opm, accu] = await Promise.allSettled([
-    getJson("https://api.weather.gov/alerts/active?status=actual&message_type=alert,update&severity=Extreme,Severe"),
-    getJson("https://www.nhc.noaa.gov/CurrentStorms.json"),
-    getJson(femaUrl),
+  const [nws, nhc, fema, dcf, opm, accu] = await Promise.all([
+    fromSource("NWS", () => getJson("https://api.weather.gov/alerts/active?status=actual&message_type=alert,update&severity=Extreme,Severe")),
+    fromSource("NHC", () => getJson("https://www.nhc.noaa.gov/CurrentStorms.json")),
+    fromSource("FEMA", () => getJson(femaUrl)),
     // Forecast grid for the U.S. Capitol (38.8899, -77.0091 → LWX 98,71).
-    getJson("https://api.weather.gov/gridpoints/LWX/98,71/forecast"),
-    getJson("https://www.opm.gov/json/operatingstatus.json"),
-    fetchAccuWeather(),
+    fromSource("DC forecast", () => getJson("https://api.weather.gov/gridpoints/LWX/98,71/forecast")),
+    fromSource("OPM", () => getJson("https://www.opm.gov/json/operatingstatus.json")),
+    // Calls are metered, so no early retry; the NWS forecast fills in.
+    fromSource("AccuWeather", fetchAccuWeather, CACHE_MS),
   ]);
 
-  // Never log the AccuWeather URL: the key is in its query string.
-  for (const [name, r] of [["NWS", nws], ["NHC", nhc], ["FEMA", fema], ["DC forecast", dcf], ["OPM", opm], ["AccuWeather", accu]] as const) {
-    if (r.status === "rejected") console.warn(`[weather-watch] ${name} fetch failed:`, (r.reason as Error)?.message);
-  }
-
-  const next: RawData = {
-    alerts: nws.status === "fulfilled" ? nws.value.features ?? [] : cache?.alerts ?? [],
-    storms: nhc.status === "fulfilled" ? nhc.value.activeStorms ?? [] : cache?.storms ?? [],
-    declarations: fema.status === "fulfilled" ? fema.value.DisasterDeclarationsSummaries ?? [] : cache?.declarations ?? [],
-    dcForecast: dcf.status === "fulfilled" ? dcf.value.properties?.periods ?? [] : cache?.dcForecast ?? [],
-    opm: opm.status === "fulfilled" ? opm.value : cache?.opm ?? null,
-    accu: accu.status === "fulfilled" ? accu.value : cache?.accu ?? null,
-    ok: { nws: nws.status === "fulfilled", nhc: nhc.status === "fulfilled", fema: fema.status === "fulfilled" },
-    fetchedAt: Date.now(),
+  return {
+    alerts: nws.value?.features ?? [],
+    storms: nhc.value?.activeStorms ?? [],
+    declarations: fema.value?.DisasterDeclarationsSummaries ?? [],
+    dcForecast: dcf.value?.properties?.periods ?? [],
+    opm: opm.value,
+    accu: accu.value,
+    ok: { nws: nws.ok, nhc: nhc.ok, fema: fema.ok },
+    fetchedAt: Math.max(nws.goodAt, nhc.goodAt, fema.goodAt) || Date.now(),
   };
-  cache = next;
-  return next;
 }
 
 // ─── Pure transform (unit-tested) ─────────────────────────────────────────────

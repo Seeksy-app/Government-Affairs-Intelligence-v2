@@ -92,15 +92,21 @@ export function shortDay(name: string) {
   return name.slice(0, 3);
 }
 
+// One query for the card, the strip and the D.C. panel. The server retries a
+// failed source after 2 minutes, so check back soon while D.C. data is missing.
+export function useWeatherWatch() {
+  return useQuery<WeatherWatchData>({
+    queryKey: ["/api/weather-watch"],
+    staleTime: 10 * 60 * 1000,
+    refetchInterval: ({ state }) => (state.data?.dc?.federalStatus ? 20 : 2.5) * 60 * 1000,
+  });
+}
+
 // Severe weather and disasters that move the political calendar. Sources are
 // the National Weather Service, National Hurricane Center and FEMA.
 export function WeatherWatchCard() {
   const [showAll, setShowAll] = useState(false);
-  const { data, isLoading, error } = useQuery<WeatherWatchData>({
-    queryKey: ["/api/weather-watch"],
-    staleTime: 10 * 60 * 1000,
-    refetchInterval: 20 * 60 * 1000,
-  });
+  const { data, isLoading, error } = useWeatherWatch();
 
   return (
     <Panel testId="card-weather-watch">
