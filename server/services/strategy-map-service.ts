@@ -10,10 +10,13 @@ import {
   STAFF_HISTORY,
   billRef,
   limitsFor,
+  matchesStory,
   matchesTopic,
   readIntent,
   readTopic,
   staffHistoryAllowed,
+  strongWords,
+  topicShare,
   type CheckStatus,
   type EvidenceRecord,
   type MapIntent,
@@ -69,6 +72,7 @@ async function load<T>(name: string, work: Promise<T>): Promise<Loaded<T>> {
 
 type Member = Awaited<ReturnType<CongressAPI["getCurrentMembersCached"]>>[number];
 type Bill = Awaited<ReturnType<CongressAPI["searchByKeyword"]>>[number];
+type SponsoredBill = Pick<Bill, "congress" | "type" | "number" | "title" | "introducedDate">;
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const isName = (text: string, name: string) => new RegExp(`(?<![\\p{L}])${escapeRe(name)}(?![\\p{L}])`, "iu").test(text);
@@ -96,6 +100,18 @@ const node = (id: string, title: string, subtitle: string, status: CheckStatus, 
   summary,
   records,
 });
+
+const onTopic = (topic: string[], b: Bill) => matchesTopic(topic, b.title ?? "") || matchesTopic(topic, b.shortTitles ?? "");
+
+const isNamed = (topic: string[], b: Bill) => new RegExp(`(?:^|;)\\s*(?:the )?${escapeRe(topic.join(" "))} act\\b`, "i").test(`${b.title};${b.shortTitles ?? ""}`);
+
+/** Bills whose title covers at least half the topic, closest first. */
+const closest = <T extends { title: string }>(topic: string[], list: T[]): T[] =>
+  list
+    .map((b) => ({ b, share: topicShare(topic, b.title ?? "") }))
+    .filter((x) => x.share >= 0.5)
+    .sort((x, y) => y.share - x.share)
+    .map((x) => x.b);
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const DOWN = "didn't answer just now, so this is not a \"nothing found\". Map it again in a few minutes.";
@@ -197,12 +213,16 @@ export async function buildStrategyMap(input: {
   const search = bill ?? topic.join(" ");
 
   const sourceErrors = new Set<string>();
-  const [bills, meetings, releases, official] = await Promise.all([
+  const [bills, meetings, releases, official, ownBills] = await Promise.all([
     load(
       "bills",
       (async () => {
         if (!api) throw new Error("no key");
-        const list = await api.searchByKeyword(search, congress, 12, (s) => sourceErrors.add(s));
+        const ask = (words: string) => api.searchByKeyword(words, congress, 12, (s) => sourceErrors.add(s));
+        let list = await ask(search);
+        // "permitting reform": every other bill is a "reform", so look again for the subject alone.
+        const subject = strongWords(topic).join(" ");
+        if (!bill && subject !== search && !list.some((b) => onTopic(topic, b))) list = [...list, ...(await ask(subject))].filter((b, i, all) => all.findIndex((x) => x.type === b.type && x.number === b.number) === i);
         // Nothing came back and a source failed: unknown, not empty.
         if (list.length === 0 && sourceErrors.size > 0) throw new Error(`${Array.from(sourceErrors).join(", ")} failed`);
         return list;
@@ -219,13 +239,28 @@ export async function buildStrategyMap(input: {
     load("agency releases", recentReleases(setup.profile?.relevantAgencies ?? [])),
     // Phone and address are left out; only the office's own website is used.
     target && api ? load("member page", api.getMemberDetails(target.bioguideId)) : Promise.resolve<Loaded<null>>({ ok: true, value: null }),
+    // The named member's own bills this Congress. The topic isn't sent: we match the list here.
+    target && api
+      ? load("member bills", api.getMemberBills(target.bioguideId, 250).then((r) => (r.sponsoredLegislation ?? []).filter((b) => b.congress === congress && b.type && b.title)))
+      : Promise.resolve<Loaded<SponsoredBill[]>>({ ok: true, value: [] }),
   ]);
 
-  const matchedBills = !bills.ok
+  const byTitle = !bills.ok
     ? []
     : bill
       ? bills.value.filter((b) => `${b.type}${b.number}`.toUpperCase() === bill)
-      : bills.value.filter((b) => matchesTopic(topic, b.title ?? ""));
+      : // Official titles first, then bills better known by a short title.
+        // A bill that goes by exactly these words ("PERMIT Act") leads.
+        bills.value
+          .map((b) => ({ b, rank: isNamed(topic, b) ? 0 : matchesTopic(topic, b.title ?? "") ? 1 : onTopic(topic, b) ? 2 : 3 }))
+          .filter((x) => x.rank < 3)
+          .sort((x, y) => x.rank - y.rank)
+          .map((x) => x.b);
+  // No title covers the topic: show what the full-text search returned whose
+  // title covers at least half of it, and say that is all it is.
+  const partly = byTitle.length === 0 && !bill && bills.ok ? closest(topic, bills.value) : [];
+  const loose = partly.length > 0;
+  const matchedBills = loose ? partly : byTitle;
   // Only a bill number was given: its own title says what to look for elsewhere.
   const words = topic.length ? topic : readTopic(matchedBills[0]?.title ?? "");
   // A partly failed search can show what it found, but not that nothing exists.
@@ -236,7 +271,7 @@ export async function buildStrategyMap(input: {
   const about = words.length ? `"${words.join(" ")}"` : topicLabel;
 
   // ── Bills ───────────────────────────────────────────────────────────────
-  const billLink = (b: Bill) => {
+  const billLink = (b: Pick<Bill, "congress" | "type" | "number">) => {
     const ref = { congress: b.congress, billType: b.type, billNumber: Number(b.number), jurisdiction: "US" };
     return { label: trackedBillLabel(ref), url: trackedBillUrl(ref) };
   };
@@ -248,11 +283,14 @@ export async function buildStrategyMap(input: {
     return node(
       id,
       "Matching bills",
-      `${matchedBills.length} by title`,
+      loose ? `${matchedBills.length} partly on topic` : `${matchedBills.length} by title`,
       "found",
-      `${plural(matchedBills.length, "bill")} in the ${congress}th Congress ${matchedBills.length === 1 ? "matches" : "match"}. Check that ${matchedBills.length === 1 ? "it is" : "they are"} the ones you mean.${partial}`,
+      loose
+        ? `No bill title covers all of ${about}. ${matchedBills.length === 1 ? "This one covers" : "These cover"} part of it, from a search of bill text. Read each one before you rely on it.${partial}`
+        : `${plural(matchedBills.length, "bill")} in the ${congress}th Congress ${matchedBills.length === 1 ? "matches" : "match"}. Check that ${matchedBills.length === 1 ? "it is the one" : "they are the ones"} you mean.${partial}`,
       matchedBills.slice(0, MAX_RECORDS).map((b) => ({
         title: `${billLink(b).label}: ${b.title}`,
+        detail: b.sponsors?.[0]?.fullName ? `Sponsor: ${b.sponsors[0].fullName}` : undefined,
         source: "Congress.gov",
         url: billLink(b).url,
         date: b.introducedDate ?? null,
@@ -288,10 +326,25 @@ export async function buildStrategyMap(input: {
   const current = new Set(roster.ok ? roster.value.members.map((m) => m.bioguideId) : []);
   const sponsorRecords: EvidenceRecord[] = [];
   const seenSponsor = new Set<string>();
-  for (const b of matchedBills) {
+  // A busy member's list can run past one page, so their bills from the search count too.
+  const own: SponsoredBill[] = !target ? [] : [...byTitle.filter((b) => b.sponsors?.[0]?.bioguideId === target.bioguideId), ...(ownBills.ok ? ownBills.value : [])].filter((b, i, all) => all.findIndex((x) => x.type === b.type && Number(x.number) === Number(b.number)) === i);
+  const ownMatches = own.filter((b) => (bill ? `${b.type}${b.number}`.toUpperCase() === bill : matchesTopic(topic, b.title)));
+  const ownPartly = ownMatches.length === 0 && !bill ? closest(topic, own) : [];
+  if (target) {
+    for (const b of ownMatches.length ? ownMatches : ownPartly) {
+      sponsorRecords.push({
+        title: `${billLink(b).label}: ${b.title}`,
+        detail: `Sponsored by ${memberName(target)}`,
+        source: "Congress.gov",
+        url: billLink(b).url,
+        date: b.introducedDate ?? null,
+        dateLabel: "Introduced",
+      });
+    }
+  }
+  for (const b of target ? [] : matchedBills) {
     const s = b.sponsors?.[0];
-    if (!s || !current.has(s.bioguideId) || (target && s.bioguideId !== target.bioguideId)) continue;
-    if (!target && seenSponsor.has(s.bioguideId)) continue;
+    if (!s || !current.has(s.bioguideId) || seenSponsor.has(s.bioguideId)) continue;
     seenSponsor.add(s.bioguideId);
     sponsorRecords.push({
       title: s.fullName,
@@ -310,16 +363,18 @@ export async function buildStrategyMap(input: {
     : [HOUSE_OFFICES, SENATE_OFFICES];
 
   const policyStaffNode = (id: string, title = "Policy staff"): MapNode => {
-    if (sponsorRecords.length === 0 && (!billsComplete || !rosterComplete)) return node(id, title, "Source unavailable", "unavailable", `Congress.gov or GovInfo ${DOWN}`);
+    if (sponsorRecords.length === 0 && (target ? !ownBills.ok : !billsComplete || !rosterComplete)) return node(id, title, "Source unavailable", "unavailable", `Congress.gov or GovInfo ${DOWN}`);
     if (sponsorRecords.length > 0)
       return node(
         id,
         title,
-        target ? "Issue is on record" : "Offices with a record",
+        target ? (ownMatches.length ? "Issue is on record" : "Part of the issue is on record") : "Offices with a record",
         "found",
         target
-          ? `${memberName(target)} has sponsored a matching bill. Which staff member covers the issue isn't confirmed: ask the office.`
-          : "These current members sponsored a matching bill. Which staff member covers the issue isn't confirmed: ask the office.",
+          ? `${memberName(target)} has sponsored ${ownMatches.length ? "a matching bill" : `bills whose titles cover part of ${about}, but none that covers all of it`}. Which staff member covers the issue isn't confirmed: ask the office.`
+          : loose
+            ? `These current members sponsored bills whose titles cover part of ${about}. Which staff member covers the issue isn't confirmed: ask the office.`
+            : "These current members sponsored a matching bill. Which staff member covers the issue isn't confirmed: ask the office.",
         sponsorRecords.slice(0, MAX_RECORDS),
       );
     return node(
@@ -328,7 +383,7 @@ export async function buildStrategyMap(input: {
       "No public record found",
       "missing",
       target
-        ? `No matching bill sponsored by ${memberName(target)}. Ask the office who covers ${about}.`
+        ? `No bill sponsored by ${memberName(target)} in the ${congress}th Congress matches. Ask the office who covers ${about}.`
         : `No current member's bill title matches ${about}. Name an office, or use wider words.`,
     );
   };
@@ -410,7 +465,11 @@ export async function buildStrategyMap(input: {
 
   // ── Agency releases ─────────────────────────────────────────────────────
   const followed = (setup.profile?.relevantAgencies ?? []).length > 0;
-  const matchedReleases = releases.ok ? releases.value.filter((r) => matchesTopic(words, `${r.title} ${r.summary ?? ""}`)) : [];
+  const anyReleases = releases.ok ? releases.value.filter((r) => matchesStory(words, r.title, r.summary)) : [];
+  // Most of a topic is enough only when nothing covers all of it. Otherwise
+  // "VA homeless veterans" would return everything VA says about veterans.
+  const wholeTopic = anyReleases.filter((r) => topicShare(words, `${r.title} ${r.summary ?? ""}`) === 1);
+  const matchedReleases = wholeTopic.length ? wholeTopic : anyReleases;
   const releaseNode = (id: string, title = "Agency releases"): MapNode => {
     if (!releases.ok) return node(id, title, "Source unavailable", "unavailable", `The stored agency releases ${DOWN}`);
     if (words.length === 0) return noTitle(id, title);
@@ -481,7 +540,7 @@ export async function buildStrategyMap(input: {
     linkLabel: "Official record",
     nodes: [billsNode(`${id}1`), lastActionNode(`${id}2`)],
     uncertainty: "Titles were matched by keyword. No official source promises what happens next or when.",
-    nextAction: matchedBills.length ? "Open the bill on Congress.gov and confirm it is the one you mean." : "Try a bill number, or wider words.",
+    nextAction: loose ? "Read the closest bill, or map again with its number." : matchedBills.length ? "Open the bill on Congress.gov and confirm it is the one you mean." : "Try a bill number, or wider words.",
   });
   const publicEvent = (id: "A" | "B" | "C", name: string): MapRoute => ({
     id,
