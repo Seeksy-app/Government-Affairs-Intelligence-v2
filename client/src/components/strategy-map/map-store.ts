@@ -8,9 +8,9 @@ import type { Selection } from "./route-diagram";
 // Where the Map keeps its work. It used to live in the page, so leaving
 // Strategy, even for a moment, wiped the objective and dropped any answer still
 // on its way. Here it outlives the page: a slow answer lands wherever the reader
-// is. One entry per person and firm, so switching firms never shows another
-// firm's work. Memory only: nothing is written to the browser, the address or
-// the server, and a full reload clears it.
+// is. One entry per person and firm, all of it dropped when an admin switches
+// firms. Memory only: nothing is written to the browser, the address or the
+// server, and a full reload clears it.
 
 export const OWN = "own";
 
@@ -57,6 +57,20 @@ const read = (key: string) => states.get(key) ?? EMPTY;
 const patch = (key: string, next: Partial<StrategyMapState>) => {
   states.set(key, { ...read(key), ...next });
   listeners.forEach((l) => l());
+};
+
+/** Drops every objective and answer, including any still on its way. */
+export function forgetMaps() {
+  latest.clear();
+  states.clear();
+  listeners.forEach((l) => l());
+}
+
+/** One entry per person and firm. "none" when the person has no firm. */
+export const mapKey = (userId: string | undefined, firmId: string | undefined) => `${userId ?? "?"}:${firmId ?? "none"}`;
+const firmOf = (key: string) => {
+  const firm = key.slice(key.lastIndexOf(":") + 1);
+  return firm === "none" ? null : firm;
 };
 
 /** The server gives each official source up to 20 seconds, twice. Past this, say so. */
@@ -120,7 +134,7 @@ export function useStrategyMap(key: string) {
       void run<StrategyMap>(
         key,
         "map",
-        async () => (await apiRequest("POST", "/api/strategy/map", { objective, intent, firmClientId: scope === OWN ? null : scope })).json(),
+        async () => (await apiRequest("POST", "/api/strategy/map", { objective, intent, firmClientId: scope === OWN ? null : scope, pageFirm: firmOf(key) })).json(),
         (map) => ({ map, selected: firstRoute(map) }),
       );
     },

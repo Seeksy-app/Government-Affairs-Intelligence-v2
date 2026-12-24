@@ -272,7 +272,7 @@ export function MapResults({ view, boards, onOpenBoard }: { view: View; boards: 
   const failure = problem && !pending && (
     <Panel className="mb-5 border-l-[5px] border-l-[#A53B39] px-6 py-5" testId="panel-map-problem">
       <h2 ref={results} tabIndex={-1} className="ga-serif scroll-mt-10 text-[21px] font-semibold !outline-none">
-        {caseText ? "We couldn't load the offices" : problem.again ? "We couldn't finish your map" : "This one can't be mapped as written"}
+        {caseText ? "We couldn't load the offices" : problem.again ? "We couldn't finish your map" : "This one wasn't mapped"}
       </h2>
       <p className="mt-1 text-[14px]" role="alert" data-testid="text-map-problem">
         {problem.text} Your objective is still here, and nothing was saved.

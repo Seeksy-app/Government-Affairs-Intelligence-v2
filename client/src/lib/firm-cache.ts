@@ -1,3 +1,4 @@
+import { forgetMaps } from "@/components/strategy-map/map-store";
 import { queryClient } from "./queryClient";
 
 /**
@@ -6,6 +7,7 @@ import { queryClient } from "./queryClient";
  * and queries here never go stale on their own, so drop all of it.
  */
 export function forgetFirmData() {
+  forgetMaps();
   const keep = (key: unknown) => key === "/api/auth/user" || key === "/api/user/role";
   void queryClient.resetQueries({ predicate: (q) => !keep(q.queryKey[0]) });
   return queryClient.invalidateQueries({ queryKey: ["/api/user/role"] });

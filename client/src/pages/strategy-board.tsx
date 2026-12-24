@@ -40,6 +40,7 @@ import { AssistantMarkdown } from "@/components/ai-message-renderer";
 import { SELECTED_BOARD_KEY, onShowBoard, useBoardCards, useBoards } from "@/lib/strategy";
 import { ON_NAVY, StrategyFrame } from "@/components/strategy-map/strategy-frame";
 import { MapResults, ObjectiveForm, useMapView } from "@/components/strategy-map/strategy-map-view";
+import { mapKey } from "@/components/strategy-map/map-store";
 import { useAuth } from "@/hooks/use-auth";
 import { friendlyError } from "@/lib/api-errors";
 import { trackedBillLabel, trackedBillUrl } from "@shared/bill-label";
@@ -2256,7 +2257,7 @@ export default function StrategyBoardPage() {
   const { data: lastRole, isFetching: roleChanging, isError: roleFailed, refetch: retryRole } = useQuery<{ impersonatingClientId?: string; clientId?: string }>({ queryKey: ["/api/user/role"] });
   // A failed check keeps the last answer, which may be the firm just left.
   const role = roleFailed ? undefined : lastRole;
-  const mapView = useMapView(`${user?.id ?? "?"}:${role?.impersonatingClientId ?? role?.clientId ?? "none"}`);
+  const mapView = useMapView(mapKey(user?.id, role?.impersonatingClientId ?? role?.clientId));
   const [pathfinderPrefill, setPathfinderPrefill] = useState<string | null>(null);
   const [billPrefill, setBillPrefill] = useState<string | null>(null);
   // Remember the selection across visits — boards persist server-side, but a

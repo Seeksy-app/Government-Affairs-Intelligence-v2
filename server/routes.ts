@@ -8420,21 +8420,27 @@ Keep the response practical, actionable, and under 500 words.`;
           objective: z.string().trim().min(OBJECTIVE_MIN).max(OBJECTIVE_MAX),
           intent: z.enum(Object.keys(INTENT_LABELS) as [keyof typeof INTENT_LABELS]).optional(),
           firmClientId: z.string().max(64).nullish(),
+          // The firm the page was showing. The session decides which firm is used.
+          pageFirm: z.string().max(100).nullish(),
         })
         .safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: `Describe your objective in ${OBJECTIVE_MIN} to ${OBJECTIVE_MAX} characters.` });
-      const blocked = screenObjective(parsed.data.objective);
+      const { pageFirm, ...request } = parsed.data;
+      if (pageFirm && pageFirm !== clientId) {
+        return res.status(409).json({ message: "You switched firms in another tab, so nothing was looked up. Reload this page to carry on with that firm." });
+      }
+      const blocked = screenObjective(request.objective);
       if (blocked) return res.status(422).json({ message: blocked });
       // The page handles these itself and never sends them. If one arrives
       // anyway (an old tab), stop before anything goes to an outside source.
       const { readsAsCasework } = await import("@shared/casework");
-      if (readsAsCasework(parsed.data.objective)) {
+      if (readsAsCasework(request.objective)) {
         return res.status(422).json({ message: "This reads like one person's case with a federal agency, so nothing was looked up or saved. Refresh the page to see which offices can help." });
       }
 
       const { buildStrategyMap, StrategyMapError } = await import("./services/strategy-map-service");
       try {
-        const map = await buildStrategyMap({ clientId, ...parsed.data });
+        const map = await buildStrategyMap({ clientId, ...request });
         res.setHeader("Cache-Control", "no-store");
         res.json(map);
       } catch (e) {
