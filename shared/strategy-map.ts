@@ -3,7 +3,7 @@
 // Everything here is fixed rules (no model call), shared by the page (which
 // screens an objective before sending it) and the server (which screens again).
 
-export type MapIntent = "introduction" | "information" | "event" | "prepare" | "release";
+export type MapIntent = "introduction" | "information" | "event" | "prepare" | "release" | "media";
 
 export const INTENT_LABELS: Record<MapIntent, string> = {
   introduction: "Get an introduction",
@@ -11,6 +11,7 @@ export const INTENT_LABELS: Record<MapIntent, string> = {
   event: "Track an event",
   prepare: "Prepare a meeting or memo",
   release: "Share a public release",
+  media: "Find who reports on it",
 };
 
 /**
@@ -59,6 +60,8 @@ export type StrategyMap = {
   routes: MapRoute[];
   /** Things the objective asked for that this feature does not do. */
   limits: string[];
+  /** Who has reported on the topic, beside the other kinds of map. Never part of a saved route. */
+  reporters?: { status: "found" | "missing" | "unavailable"; total: number; records: EvidenceRecord[] };
   checkedAt: string;
 };
 
@@ -123,8 +126,16 @@ export function screenObjective(raw: string): string | null {
 
 // ── Reading the objective ───────────────────────────────────────────────────
 
+const MEDIA_PEOPLE = "(?:reporters?|journalists?|correspondents?|(?:news|tv|television|radio|broadcast) (?:anchors?|hosts?)|anchors|broadcasters|(?:media|press|newsroom) contacts?|bylines?)";
+const MEDIA_ASK = new RegExp(`\\b${MEDIA_PEOPLE}\\b|\\bwho(?:'s| is| has|'ve| have)? (?:been )?(?:reports?|reported|reporting|covers?|covered|covering|writes?|writing|written) (?:on|about|\\w+)`, "i");
+const MEDIA_WORDS = new RegExp(`\\b(?:${MEDIA_PEOPLE}|reports?|reported|reporting|covers|covered|covering|cover|writes?|writing|written|coverage(?= (?:of|on|about)\\b)|broadcast(?= (?:journalists?|reporters?|news|media))|news outlets?)\\b`, "gi");
+
+/** "Which reporters cover rural broadband" → the subject, without the words about reporting. */
+export const mediaSubject = (text: string): string => (MEDIA_ASK.test(text) ? text.replace(MEDIA_WORDS, " ") : text);
+
 export function readIntent(text: string): MapIntent {
   const t = text.toLowerCase();
+  if (MEDIA_ASK.test(t)) return "media";
   if (/\b(prepare|prep|memo|background(?:er)?|talking points|briefing (?:book|paper|note)|research for)\b/.test(t)) return "prepare";
   if (/\b((?:press|news|public|media) (?:release|statement|announcement|advisory)s?|published (?:release|statement|announcement|report))\b/.test(t)) return "release";
   if (/\b(introduc(?:tions?|tory|ing|es?(?! (?:a |an |the |new )?(?:bill|act|legislation|resolution)))|meet(?:ing)?s? with|(?:request|get|set up|schedule|arrange) (?:a |an |the )?(?:\w+ )?(?:meeting|call|intro)|reach(?: out)?|connect(?:ion)? (?:with|to)|get in front of|talk (?:to|with)|warm path)\b/.test(t)) return "introduction";
@@ -207,7 +218,8 @@ const stem = (w: string) => {
 function topicHits(topic: string[], text: string): { hits: number; total: number } {
   // Split like the text is, so "mental-health" matches "Mental Health".
   const words = Array.from(new Set(strongWords(topic).flatMap((w) => w.match(TOKEN) ?? []).map(stem)));
-  const tokens = (text.match(TOKEN) ?? []).map(stem);
+  // "Tim Kaine, D-Va." is Virginia. The department is always written "VA".
+  const tokens = (text.replace(/\bVa\b/g, " ").match(TOKEN) ?? []).map(stem);
   const hits = words.filter((w) => tokens.some((t) => t === w || (w.length >= 5 && t.startsWith(w)))).length;
   return { hits, total: words.length };
 }

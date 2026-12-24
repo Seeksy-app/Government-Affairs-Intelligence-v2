@@ -3,6 +3,7 @@ import { Loader2, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { MapReporters, openMedia } from "@/components/reporters-panel";
 import { Panel } from "@/components/workspace";
 import { useFirmSetup } from "@/hooks/use-firm-setup";
 import { cn } from "@/lib/utils";
@@ -342,7 +343,7 @@ export function MapResults({ view, boards, onOpenBoard }: { view: View; boards: 
           )}
         </div>
         <RouteCards map={map} active={selected.kind === "route" ? selected.route : null} onSelect={select} />
-        <div className="grid items-start gap-4 min-[1440px]:grid-cols-[minmax(0,1fr)_minmax(350px,410px)]">
+        <div className="grid items-start gap-4 min-[1440px]:grid-cols-[minmax(0,1fr)_minmax(350px,410px)] min-[1440px]:grid-rows-[auto_1fr]">
           <div className="min-w-0">
             <Panel testId="panel-route-map">
               <RouteDiagram map={map} example={false} selected={selected} onSelect={select} />
@@ -350,14 +351,24 @@ export function MapResults({ view, boards, onOpenBoard }: { view: View; boards: 
             <MapKey />
             <p className="mt-3 max-w-[90ch] text-[12.5px] text-muted-foreground" data-testid="map-footnote">
               Checked {new Date(map.checkedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/New_York" })} ET.{" "}
-              {casework ? "Names from Congress.gov. Confirm the office before you share anything personal." : "Official records and your own contacts only. Nothing here confirms a relationship, a meeting or who will attend."}
+              {casework ? "Names from Congress.gov. Confirm the office before you share anything personal." : "Official records, your own contacts and the public stories you already collect. Nothing here confirms a relationship, a meeting or who will attend."}
             </p>
           </div>
-          <div ref={rail} className="min-w-0 scroll-mt-20">
+          <div ref={rail} className="min-w-0 scroll-mt-20 min-[1440px]:col-start-2 min-[1440px]:row-span-2 min-[1440px]:row-start-1">
             <Panel testId="panel-evidence">
               <EvidenceRail map={map} example={false} selected={selected} onSave={(routeId) => !casework && setSaving({ map, routeId })} />
             </Panel>
+            {map.intent === "media" && (
+              <Button type="button" variant="outline" className="mt-4 w-full text-[13px]" onClick={() => openMedia(map.topic)} data-testid="button-open-media">
+                Open this in the Media Directory
+              </Button>
+            )}
           </div>
+          {!casework && map.reporters && (
+            <Panel testId="panel-reporters" className="min-[1440px]:col-start-1 min-[1440px]:row-start-2">
+              <MapReporters map={map} />
+            </Panel>
+          )}
         </div>
         <h2 className="mb-3 mt-8 text-[18px] font-bold tracking-[-0.2px]">Start something else</h2>
         <GoalCards setup={setup} onUse={useText} />

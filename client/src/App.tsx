@@ -23,6 +23,7 @@ import AdminKnowledgeBase from "@/pages/admin-knowledge-base";
 import AdminSecurity from "@/pages/admin-security";
 import Contacts from "@/pages/contacts";
 import News from "@/pages/news";
+import MediaDirectoryPage from "@/pages/media-directory";
 import NetworkPage from "@/pages/network";
 import SettingsPage from "@/pages/settings";
 import MattersPage from "@/pages/matters";
@@ -114,6 +115,7 @@ function AuthenticatedRouter() {
       <Route path="/dashboard" component={MorningBriefPage} />
       <Route path="/contacts" component={Contacts} />
       <Route path="/news" component={News} />
+      <Route path="/media" component={MediaDirectoryPage} />
       <Route path="/network" component={NetworkPage} />
       <Route path="/matters" component={MattersPage} />
       <Route path="/matters/:id" component={MatterDetailPage} />

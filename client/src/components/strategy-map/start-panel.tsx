@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRight, CalendarClock, FileSearch, Handshake, LifeBuoy, NotebookPen, type LucideIcon } from "lucide-react";
+import { ArrowRight, CalendarClock, FileSearch, Handshake, LifeBuoy, Mic, NotebookPen, type LucideIcon } from "lucide-react";
 import { Panel } from "@/components/workspace";
 import type { FirmSetup } from "@/hooks/use-firm-setup";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,7 @@ const GOALS: Goal[] = [
   { id: "track-an-event", icon: CalendarClock, title: "Track an event", why: "What is officially scheduled, and when.", text: (t) => `What hearings are officially scheduled about ${t}, and when?` },
   { id: "find-information", icon: FileSearch, title: "Find information", why: "Where a bill stands and what comes next.", text: (t) => `What is the next legislative milestone for ${t}?` },
   { id: "prepare-a-meeting", icon: NotebookPen, title: "Prepare a meeting", why: "The records worth bringing with you.", text: (t) => `Prepare for a meeting about ${t}: what information should we bring?` },
+  { id: "find-reporters", icon: Mic, title: "Find reporters", why: "Who has covered the issue, with dated stories.", text: (t) => `Which reporters cover ${t}?` },
 ];
 export const CASE_EXAMPLE = "Help a constituent with a veterans' disability claim.";
 const FALLBACK = "veterans' disability claims";
@@ -30,7 +31,7 @@ export function GoalCards({ setup, onUse, lead }: { setup?: FirmSetup; onUse: (t
   const about = (i: number) => (topics.length ? topics[i % topics.length] : FALLBACK);
   const card = "group flex h-full flex-col rounded-lg border bg-card p-[18px] text-left transition-[border-color,box-shadow] hover:border-[#1c5fa8] hover:shadow-md dark:hover:border-sky-400";
   return (
-    <div className={cn("grid gap-4 min-[760px]:grid-cols-2", !lead && "min-[1200px]:grid-cols-5")}>
+    <div className={cn("grid gap-4 min-[760px]:grid-cols-2", !lead && "min-[1200px]:grid-cols-3")}>
       {GOALS.map((g, i) => {
         const first = lead && i === 0;
         const Icon = g.icon;
@@ -58,7 +59,7 @@ export function GoalCards({ setup, onUse, lead }: { setup?: FirmSetup; onUse: (t
           </button>
         );
       })}
-      <button type="button" onClick={() => onUse(CASE_EXAMPLE)} className={card} data-testid="goal-help-with-a-case">
+      <button type="button" onClick={() => onUse(CASE_EXAMPLE)} className={cn(card, lead && "min-[760px]:col-span-2")} data-testid="goal-help-with-a-case">
         <span className="flex items-center gap-2.5">
           <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-[#a2431d] text-white dark:bg-orange-400/25">
             <LifeBuoy className="h-4 w-4" aria-hidden />

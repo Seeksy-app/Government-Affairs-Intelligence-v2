@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import {
   Briefcase,
+  Mic,
   FileText,
   FolderOpen,
   LayoutDashboard,
@@ -56,6 +57,7 @@ const PAGES: Array<{ title: string; href: string; icon: LucideIcon; keywords: st
   { title: "Bill Tracking", href: "/bills", icon: ScrollText, keywords: "bills legislation track state federal" },
   { title: "Contacts", href: "/contacts", icon: Users, keywords: "people network lists" },
   { title: "Staffer Directory", href: "/staffers", icon: Briefcase, keywords: "staff legistorm congress directory" },
+  { title: "Media Directory", href: "/media", icon: Mic, keywords: "journalists reporters anchors press news media contacts broadcasters" },
   { title: "Should I be worried?", href: "/briefs", icon: FileText, keywords: "ask question headline worried answer brief" },
   { title: "Decision Briefs", href: "/briefs", icon: FileText, keywords: "brief research answer" },
   { title: "Research Projects", href: "/matters", icon: FolderOpen, keywords: "matters projects research" },

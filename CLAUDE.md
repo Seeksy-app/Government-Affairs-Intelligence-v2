@@ -225,6 +225,21 @@ Working end-to-end:
   free public Gamma API (no key), 5-min cache per tag, normalized to the
   Kalshi market shape (yes/no only, ≤6 outcomes per multi-candidate event,
   "…?" titles filled in). Not via Parallel's paid connector.
+- **Media Directory** (`/media`, People menu; shared/media-directory.ts +
+  server/services/media-directory.ts; `POST /api/media/search`): reporters
+  and broadcasters read from the bylines on the firm's OWN `news_articles`
+  (nine allowlisted outlets, link must be on the outlet's own site, last 180
+  days, 10-min cache per firm; no table, no model call, nothing typed is sent
+  to a news site). Opinion, staff, wire-desk, photographer and official-essay
+  bylines are dropped; "Associated Press"/"Reuters" makes the wire the
+  employer. `BROADCASTERS` is a short hand-checked list: every entry needs an
+  official role page AND a dated program, so re-check it and bump
+  `MEDIA_CHECKED` when it ages. Show only name, outlet, headline, date and
+  link. Never add personal contact details, scores, or political lean.
+  Strategy Map: "Which reporters cover…" is its own goal (`media`); other
+  maps carry `reporters` in a side panel that is never saved with a route.
+  Research projects have "Find reporters". Search words travel in the history
+  entry (`openMedia`), never the address.
 - **State Map** (`/states`, Bills menu; server/services/state-map.ts): U.S.
   map (shapes pre-built into client/public/maps/us-states.json by
   script/us-map) with views Your work / Senate delegation / Disasters (12 mo)
