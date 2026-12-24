@@ -320,7 +320,9 @@ function AuthenticatedLayout() {
               <UserMenu />
             </div>
           </header>
-          <main className="flex-1 overflow-auto">
+          {/* relative: hidden screen-reader text (sr-only) is absolutely positioned, and without
+              this it escapes the scroll area and adds blank space below the whole app. */}
+          <main className="relative flex-1 overflow-auto">
             {/* Keyed by route so a crash on one page doesn't stick after navigating away. */}
             <ErrorBoundary key={location}>
               <AuthenticatedRouter />
