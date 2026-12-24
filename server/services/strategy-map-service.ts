@@ -103,6 +103,16 @@ const node = (id: string, title: string, subtitle: string, status: CheckStatus, 
 
 type Titled = Pick<Bill, "title" | "shortTitles">;
 const shortTitles = (b: Titled) => (b.shortTitles ?? "").split(";").filter((t) => t.trim());
+/** One copy of each bill, keeping the short titles from every copy: printed versions carry different ones. */
+const oneEach = (list: Bill[]): Bill[] => {
+  const byBill = new Map<string, Bill>();
+  for (const b of list) {
+    const k = `${b.type}${b.number}`.toUpperCase();
+    const first = byBill.get(k);
+    byBill.set(k, first ? { ...first, shortTitles: Array.from(new Set([...shortTitles(first), ...shortTitles(b)].map((t) => t.trim()))).join("; ") || undefined } : b);
+  }
+  return Array.from(byBill.values());
+};
 /** By official title, or by one short title that covers the whole topic. */
 const onTopic = (topic: string[], b: Titled) => matchesTopic(topic, b.title ?? "") || shortTitles(b).some((t) => topicShare(topic, t) === 1);
 
@@ -230,7 +240,7 @@ export async function buildStrategyMap(input: {
         let list = await ask(search);
         // "permitting reform": every other bill is a "reform", so look again for the subject alone.
         const subject = strongWords(topic).join(" ");
-        if (!bill && subject !== search && !list.some((b) => onTopic(topic, b))) list = [...list, ...(await ask(subject))].filter((b, i, all) => all.findIndex((x) => x.type === b.type && x.number === b.number) === i);
+        if (!bill && subject !== search && !list.some((b) => onTopic(topic, b))) list = oneEach([...list, ...(await ask(subject))]);
         // Nothing came back and a source failed: unknown, not empty.
         if (list.length === 0 && sourceErrors.size > 0) throw new Error(`${Array.from(sourceErrors).join(", ")} failed`);
         return list;

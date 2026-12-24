@@ -327,7 +327,7 @@ export class CongressAPI {
     if (words.length === 0) return [];
     const terms = words.join(" ");
     const refs: { type: string; number: number; title?: string }[] = [];
-    const seen = new Set<string>();
+    const seen = new Map<string, { type: string; number: number; title?: string }>();
     for (const query of [`title:(${terms})`, `(${terms})`]) {
       if (refs.length >= max) break;
       const res = await fetch(`https://api.govinfo.gov/search?api_key=${encodeURIComponent(this.apiKey)}`, {
@@ -348,9 +348,15 @@ export class CongressAPI {
         const m = r.packageId?.match(/^BILLS-(\d+)(hr|s|hjres|sjres|hconres|sconres|hres|sres)(\d+)[a-z]+$/);
         if (!m || Number(m[1]) !== congress) continue;
         const k = `${m[2]}-${m[3]}`;
-        if (seen.has(k)) continue;
-        seen.add(k);
-        refs.push({ type: m[2], number: Number(m[3]), title: r.title });
+        const had = seen.get(k);
+        if (had) {
+          // Another printed version: it may carry a short title the first one didn't.
+          if (r.title && !had.title?.includes(r.title)) had.title = [had.title, r.title].filter(Boolean).join("; ");
+          continue;
+        }
+        const ref = { type: m[2], number: Number(m[3]), title: r.title };
+        seen.set(k, ref);
+        refs.push(ref);
         if (refs.length >= max) break;
       }
     }
