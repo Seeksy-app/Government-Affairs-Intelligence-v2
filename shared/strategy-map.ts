@@ -127,7 +127,9 @@ export function readIntent(text: string): MapIntent {
   const t = text.toLowerCase();
   if (/\b(prepare|prep|memo|background(?:er)?|talking points|briefing (?:book|paper|note)|research for)\b/.test(t)) return "prepare";
   if (/\b((?:press|news|public|media) (?:release|statement|announcement|advisory)s?|published (?:release|statement|announcement|report))\b/.test(t)) return "release";
-  if (/\b(introduc\w*|meet(?:ing)?s? with|(?:request|get|set up|schedule|arrange) (?:a |an |the )?(?:\w+ )?(?:meeting|call|intro)|reach(?: out)?|connect(?:ion)? (?:with|to)|get in front of|talk (?:to|with)|warm path)\b/.test(t)) return "introduction";
+  if (/\b(introduc(?:tions?|tory|ing|es?(?! (?:a |an |the |new )?(?:bill|act|legislation|resolution)))|meet(?:ing)?s? with|(?:request|get|set up|schedule|arrange) (?:a |an |the )?(?:\w+ )?(?:meeting|call|intro)|reach(?: out)?|connect(?:ion)? (?:with|to)|get in front of|talk (?:to|with)|warm path)\b/.test(t)) return "introduction";
+  // "Which offices are working on…" asks for people in Congress, not for a bill's status.
+  if (/\bwhich\b.{0,24}\b(?:offices?|members?|lawmakers?|senators?|representatives?|sponsors?)\b|\bwhat\b.{0,24}\b(?:offices|members|lawmakers|senators|representatives|sponsors)\b(?! of the public)|\bwho\b.{0,24}\b(?:sponsor(?:s|ed|ing)?|introduced|in congress)\b/.test(t)) return "introduction";
   if (/\b(hearings?|markups?|events?|calendar|scheduled?|when (?:is|will|does))\b/.test(t)) return "event";
   return "information";
 }
@@ -145,7 +147,7 @@ export function limitsFor(text: string): string[] {
 }
 
 const NOISE = new Set(
-  `a about access act affecting after all an and any are arrange as ask at available be before being best bill bills boss brief briefing by call calendar can chief client clients command committee committees concerning congress congressional congressman congresswoman connect connected contact contacts could date dates deputy did discuss do does event events find firm for from get give goal has have hearing hearings help her him his hold house how i in info information interested into introduce introduction introductory is issue issues it its know law leadership learn legislation legislative legislator like lobby look make map markup markups me media meet meeting meetings member members memo milestone my near need new news next now of office offices official officially on open or our out outcome path people person plan please point points policy prepare press public publicly publish published reach regarding relationship release releases rep representative representatives request research right route rule scheduled schedule scheduler secure see sen senate senator senators set share should show staff staffer staffers statement status step steps strategy submit soon support talk talking team tell that the their them there these they this through to today tomorrow track understand up upcoming update us vote want was we week what whats when where which who whos will with work would year you your`.split(
+  `also any anything been being changed changes current currently doing done every going happened happening happens introduced latest lawmaker lawmakers looking many more most much other others passed pending recent recently some something sponsor sponsored sponsoring sponsors than then very were whether working works a about access act affecting after all an and any are arrange as ask at available be before being best bill bills boss brief briefing by call calendar can chief client clients command committee committees concerning congress congressional congressman congresswoman connect connected contact contacts could date dates deputy did discuss do does event events find firm for from get give goal has have hearing hearings help her him his hold house how i in info information interested into introduce introduction introductory is issue issues it its know law leadership learn legislation legislative legislator like lobby look make map markup markups me media meet meeting meetings member members memo milestone my near need new news next now of office offices official officially on open or our out outcome path people person plan please point points policy prepare press public publicly publish published reach regarding relationship release releases rep representative representatives request research right route rule scheduled schedule scheduler secure see sen senate senator senators set share should show staff staffer staffers statement status step steps strategy submit soon support talk talking team tell that the their them there these they this through to today tomorrow track understand up upcoming update us vote want was we week what whats when where which who whos will with work would year you your`.split(
     /\s+/,
   ),
 );
@@ -193,25 +195,50 @@ export function readTopic(text: string, privateNames: string[] = []): string[] {
   return (focused.length ? focused : wordsOf(t)).slice(0, 6);
 }
 
+/** Same subject, different word. Kept short: each entry has to be true everywhere it is used. */
+const SAME = new Map([["homelessness", "homeless"], ["unhoused", "homeless"]]);
+
 const stem = (w: string) => {
-  const k = w.toLowerCase();
+  const k = SAME.get(w.toLowerCase()) ?? w.toLowerCase();
   if (k.length > 4 && k.endsWith("ies")) return `${k.slice(0, -3)}y`;
   return k.length > 3 && k.endsWith("s") && !k.endsWith("ss") ? k.slice(0, -1) : k;
 };
+
+function topicHits(topic: string[], text: string): { hits: number; total: number } {
+  // Split like the text is, so "mental-health" matches "Mental Health".
+  const words = Array.from(new Set(strongWords(topic).flatMap((w) => w.match(TOKEN) ?? []).map(stem)));
+  const tokens = (text.match(TOKEN) ?? []).map(stem);
+  const hits = words.filter((w) => tokens.some((t) => t === w || (w.length >= 5 && t.startsWith(w)))).length;
+  return { hits, total: words.length };
+}
 
 /**
  * Does this text cover the topic? All of one or two key words, most of three
  * or more. `any`: one is enough, for text as short as an organization's name.
  */
 export function matchesTopic(topic: string[], text: string, any = false): boolean {
-  const strong = topic.filter((w) => !WEAK.has(w.toLowerCase()));
-  // Split like the text is, so "mental-health" matches "Mental Health".
-  const words = (strong.length ? strong : topic).flatMap((w) => w.match(TOKEN) ?? []).map(stem);
-  if (words.length === 0) return false;
-  const tokens = (text.match(TOKEN) ?? []).map(stem);
-  const hits = words.filter((w) => tokens.some((t) => t === w || (w.length >= 5 && t.startsWith(w)))).length;
-  return hits >= (any ? 1 : words.length <= 2 ? words.length : Math.ceil(words.length * 0.6));
+  const { hits, total } = topicHits(topic, text);
+  return total > 0 && hits >= (any ? 1 : total <= 2 ? total : Math.ceil(total * 0.6));
 }
+
+/** How much of the topic a text covers, from 0 to 1. */
+export function topicShare(topic: string[], text: string): number {
+  const { hits, total } = topicHits(topic, text);
+  return total ? hits / total : 0;
+}
+
+/**
+ * For a headline with a longer summary. The headline has to carry half the
+ * subject itself: a long summary can hold the same words about something else.
+ */
+export const matchesStory = (topic: string[], title: string, summary?: string | null) =>
+  topicShare(topic, title) >= 0.5 && matchesTopic(topic, `${title} ${summary ?? ""}`);
+
+/** The words that say what it's about, or all of them when none stands out. */
+export const strongWords = (topic: string[]): string[] => {
+  const strong = topic.filter((w) => !WEAK.has(w.toLowerCase()));
+  return strong.length ? strong : topic;
+};
 
 // ── Staff employment history (LegiStorm) ────────────────────────────────────
 // Off. The subscription has ended and the right to keep and redisplay the

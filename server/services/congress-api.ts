@@ -27,6 +27,8 @@ interface CongressBill {
     name: string;
   };
   url: string;
+  /** GovInfo's title, which also lists short titles such as "PERMIT Act". Keyword search only. */
+  shortTitles?: string;
 }
 
 interface CongressSearchResponse {
@@ -282,7 +284,7 @@ export class CongressAPI {
       this.govInfoBillRefs(keyword, congress, Math.min(limit, 12)).catch((e) => {
         console.warn(`[Congress API] GovInfo search failed: ${e?.message || e}`);
         onSourceError?.("GovInfo");
-        return [] as { type: string; number: number }[];
+        return [] as { type: string; number: number; title?: string }[];
       }),
     ]);
 
@@ -307,14 +309,15 @@ export class CongressAPI {
     const ordered: CongressBill[] = [];
     for (const r of found) {
       const b = byKey.get(key(r.type, r.number));
-      if (b) ordered.push(b);
+      if (b) ordered.push(r.title ? { ...b, shortTitles: r.title } : b);
     }
-    for (const b of recent) if (!ordered.includes(b)) ordered.push(b);
+    const listed = new Set(ordered.map((b) => key(b.type, Number(b.number))));
+    for (const b of recent) if (!listed.has(key(b.type, Number(b.number)))) ordered.push(b);
     return ordered.slice(0, limit);
   }
 
   /** Bills matching a keyword, best first: title matches, then full text. */
-  private async govInfoBillRefs(keyword: string, congress: number, max: number): Promise<{ type: string; number: number }[]> {
+  private async govInfoBillRefs(keyword: string, congress: number, max: number): Promise<{ type: string; number: number; title?: string }[]> {
     // Keep only plain words so the text can't change the query's meaning.
     const words = keyword
       .replace(new RegExp("[^\\p{L}\\p{N}\\s'-]", "gu"), " ")
@@ -323,8 +326,8 @@ export class CongressAPI {
       .slice(0, 10);
     if (words.length === 0) return [];
     const terms = words.join(" ");
-    const refs: { type: string; number: number }[] = [];
-    const seen = new Set<string>();
+    const refs: { type: string; number: number; title?: string }[] = [];
+    const seen = new Map<string, { type: string; number: number; title?: string }>();
     for (const query of [`title:(${terms})`, `(${terms})`]) {
       if (refs.length >= max) break;
       const res = await fetch(`https://api.govinfo.gov/search?api_key=${encodeURIComponent(this.apiKey)}`, {
@@ -339,15 +342,21 @@ export class CongressAPI {
         signal: AbortSignal.timeout(10_000),
       });
       if (!res.ok) throw new Error(`GovInfo ${res.status}`);
-      const data = (await res.json()) as { results?: { packageId?: string }[] };
+      const data = (await res.json()) as { results?: { packageId?: string; title?: string }[] };
       for (const r of data.results ?? []) {
         // e.g. BILLS-119hr1633ih → hr, 1633 (each printed version is a package)
         const m = r.packageId?.match(/^BILLS-(\d+)(hr|s|hjres|sjres|hconres|sconres|hres|sres)(\d+)[a-z]+$/);
         if (!m || Number(m[1]) !== congress) continue;
         const k = `${m[2]}-${m[3]}`;
-        if (seen.has(k)) continue;
-        seen.add(k);
-        refs.push({ type: m[2], number: Number(m[3]) });
+        const had = seen.get(k);
+        if (had) {
+          // Another printed version: it may carry a short title the first one didn't.
+          if (r.title && !had.title?.includes(r.title)) had.title = [had.title, r.title].filter(Boolean).join("; ");
+          continue;
+        }
+        const ref = { type: m[2], number: Number(m[3]), title: r.title };
+        seen.set(k, ref);
+        refs.push(ref);
         if (refs.length >= max) break;
       }
     }
