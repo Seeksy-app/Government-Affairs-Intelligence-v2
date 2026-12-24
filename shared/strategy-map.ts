@@ -136,12 +136,18 @@ const MEDIA_FIND = new RegExp(
   "i",
 );
 
+/** The request itself, up to "about": what follows is its subject ("credit reports", "reporters' access"). */
+const splitRequest = (text: string): [string, string] => {
+  const m = text.match(/\b(?:about|regarding|concerning)\b/i);
+  return m ? [text.slice(0, m.index! + m[0].length), text.slice(m.index! + m[0].length)] : [text, ""];
+};
+
 export function readIntent(text: string): MapIntent {
   const t = text.toLowerCase();
   if (MEDIA_FIND.test(t)) return "media";
   if (/\b(prepare|prep|memo|background(?:er)?|talking points|briefing (?:book|paper|note)|research for)\b/.test(t)) return "prepare";
   if (/\b((?:press|news|public|media) (?:release|statement|announcement|advisory)s?|published (?:release|statement|announcement|report))\b/.test(t)) return "release";
-  if (MEDIA_ASK.test(t)) return "media";
+  if (MEDIA_ASK.test(splitRequest(t)[0])) return "media";
   // "Get me introduced to Sen. Smith" is a request; "bills introduced to help veterans" is not.
   if (/\b(?:get(?:ting)? (?:me |us )?|(?:want|like|need|hope|hoping|ask(?:ing)?) to be )introduced to\b|\bintroduced to (?:sen|rep|senator|representative|congress(?:man|woman|member))\b/.test(t)) return "introduction";
   if (/\b(introduc(?:tions?|tory|ing|es?(?! (?:a |an |the |new )?(?:bill|act|legislation|resolution)))|meet(?:ing)?s? with|(?:request|get|set up|schedule|arrange) (?:a |an |the )?(?:\w+ )?(?:meeting|call|intro)|reach(?: out)?|connect(?:ion)? (?:with|to)|get in front of|talk (?:to|with)|warm path)\b/.test(t)) return "introduction";
@@ -200,7 +206,10 @@ export function readTopic(text: string, privateNames: string[] = [], dropMediaWo
     if (plain(name).length >= 2) t = t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${parts.join("[\\s-]+")}(?![\\p{L}\\p{N}])`, "giu"), " ");
   }
   // "Which reporters cover rural broadband" → rural broadband.
-  if (dropMediaWords && MEDIA_ASK.test(text)) t = t.replace(MEDIA_WORDS, " ");
+  if (dropMediaWords && MEDIA_ASK.test(text)) {
+    const [request, subject] = splitRequest(t);
+    t = request.replace(MEDIA_WORDS, " ") + (MEDIA_FIND.test(subject) ? subject.replace(MEDIA_WORDS, " ") : subject);
+  }
   const wordsOf = (s: string) => {
     const seen = new Set<string>();
     return (s.match(TOPIC_WORD) ?? []).filter((w) => {
