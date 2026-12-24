@@ -13,7 +13,6 @@ import {
   limitsFor,
   matchesStory,
   matchesTopic,
-  mediaSubject,
   readIntent,
   readTopic,
   staffHistoryAllowed,
@@ -42,6 +41,8 @@ export class StrategyMapError extends Error {
 }
 
 const SOURCE_TIMEOUT_MS = 20_000;
+/** Only when it has to wait for a bill's title. The page gives up at 60 seconds. */
+const SAVED_NEWS_TIMEOUT_MS = 8_000;
 const RELEASE_DAYS = 90;
 const MAX_RECORDS = 3;
 
@@ -55,13 +56,13 @@ export function currentCongress(now = new Date()): number {
 type Loaded<T> = { ok: true; value: T } | { ok: false };
 
 /** A source that fails or hangs is reported as unavailable, never as empty. */
-async function load<T>(name: string, work: Promise<T>): Promise<Loaded<T>> {
+async function load<T>(name: string, work: Promise<T>, ms = SOURCE_TIMEOUT_MS): Promise<Loaded<T>> {
   let timer: NodeJS.Timeout | undefined;
   try {
     const value = await Promise.race([
       work,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("timed out")), SOURCE_TIMEOUT_MS);
+        timer = setTimeout(() => reject(new Error("timed out")), ms);
       }),
     ]);
     return { ok: true, value };
@@ -216,12 +217,12 @@ export async function buildStrategyMap(input: {
   const target = members.length === 1 ? members[0] : null;
 
   // The firm's, its clients' and its contacts' names never leave the server.
-  const topic = readTopic(mediaSubject(objective), [
+  const topic = readTopic(objective, [
     firmName,
     ...setup.clients.map((c) => c.name),
     ...firmContacts.map((c) => `${c.firstName} ${c.lastName}`),
     ...members.flatMap((m) => [`${m.firstName} ${m.lastName}`, m.lastName, m.state].filter((n): n is string => !!n)),
-  ]);
+  ], true);
   const bill = billRef(objective);
   if (topic.length === 0 && !bill) {
     throw new StrategyMapError(422, "Add what it's about, such as a policy area or a bill number, so there is something to look up.");
@@ -231,6 +232,9 @@ export async function buildStrategyMap(input: {
   const sourceErrors = new Set<string>();
   // Every search sent out, so the page can say exactly what left the app.
   const asked = new Set<string>([search]);
+  // The firm's own saved stories: no outside source sees this. Read beside the
+  // official sources, so it adds no wait of its own.
+  const early = topic.length ? load("saved news", reportersOn(clientId, topic)) : null;
   const [bills, meetings, releases, official, ownBills] = await Promise.all([
     load(
       "bills",
@@ -285,8 +289,7 @@ export async function buildStrategyMap(input: {
   const matchedBills = loose ? partly : byTitle;
   // Only a bill number was given: its own title says what to look for elsewhere.
   const words = topic.length ? topic : readTopic(matchedBills[0]?.title ?? "");
-  // From the firm's own saved stories: no outside source sees this.
-  const press = await load("saved news", reportersOn(clientId, words));
+  const press = await (early ?? load("saved news", reportersOn(clientId, words), SAVED_NEWS_TIMEOUT_MS));
   // A partly failed search can show what it found, but not that nothing exists.
   const billsComplete = bills.ok && sourceErrors.size === 0;
   const searched = `Official sources were searched only for ${Array.from(asked).map((q) => `"${q}"`).join(" and ")}.`;

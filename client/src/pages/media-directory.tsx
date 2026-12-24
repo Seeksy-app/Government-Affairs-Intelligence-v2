@@ -26,7 +26,7 @@ function Out({ href, children, className = "" }: { href: string; children: React
   );
 }
 
-function PersonCard({ p, topic }: { p: MediaPerson; topic: string | null }) {
+function PersonCard({ p }: { p: MediaPerson }) {
   return (
     <li className="flex min-w-0 flex-col rounded-xl border bg-card p-4 shadow-sm" data-testid="media-person" data-person={p.id}>
       <div className="flex items-start justify-between gap-3">
@@ -60,7 +60,7 @@ function PersonCard({ p, topic }: { p: MediaPerson; topic: string | null }) {
         ))}
       </ul>
       <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
-        {p.total > p.stories.length && `Latest ${p.stories.length} of ${p.total} ${topic ? "matching " : ""}stories. `}
+        {p.total > p.stories.length && `Latest ${p.stories.length} of ${p.total} ${p.matched ? "matching " : ""}stories. `}
         <Out href={p.contact.url}>{p.contact.label}</Out>
       </p>
     </li>
@@ -74,16 +74,23 @@ export default function MediaDirectoryPage() {
   const [outlet, setOutlet] = useState<OutletKey | null>(null);
   const [onAir, setOnAir] = useState(false);
   const [shown, setShown] = useState(PAGE);
+  // Words we refuse never reach the history entry either.
+  const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => {
     setText(query);
+    setRefused(null);
     setOutlet(null);
     setOnAir(false);
     setShown(PAGE);
   }, [query]);
-  const blocked = screenObjective(query);
+  const blocked = refused ?? screenObjective(query);
   const { data, isPending, isError, error, refetch, isFetching } = useMediaSearch({ query, outlet, onAir }, !blocked);
 
-  const search = (q: string) => navigate("/media", { state: { mediaTopic: q.trim() } satisfies MediaLink, replace: q.trim() === query });
+  const search = (q: string) => {
+    const reason = screenObjective(q);
+    setRefused(reason);
+    if (!reason) navigate("/media", { state: { mediaTopic: q.trim() } satisfies MediaLink, replace: q.trim() === query });
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     search(text);
@@ -194,7 +201,7 @@ export default function MediaDirectoryPage() {
           ) : (
             <>
               <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-testid="media-results">
-                {people.slice(0, shown).map((p) => <PersonCard key={p.id} p={p} topic={data!.topic} />)}
+                {people.slice(0, shown).map((p) => <PersonCard key={p.id} p={p} />)}
               </ul>
               {shown < people.length && (
                 <div className="mt-5 text-center">

@@ -130,14 +130,20 @@ const MEDIA_PEOPLE = "(?:reporters?|journalists?|correspondents?|(?:news|tv|tele
 const MEDIA_ASK = new RegExp(`\\b${MEDIA_PEOPLE}\\b|\\bwho(?:'s| is| has|'ve| have)? (?:been )?(?:reports?|reported|reporting|covers?|covered|covering|writes?|writing|written) (?:on|about|\\w+)`, "i");
 const MEDIA_WORDS = new RegExp(`\\b(?:${MEDIA_PEOPLE}|reports?|reported|reporting|covers|covered|covering|cover|writes?|writing|written|coverage(?= (?:of|on|about)\\b)|broadcast(?= (?:journalists?|reporters?|news|media))|news outlets?)\\b`, "gi");
 
-/** "Which reporters cover rural broadband" → the subject, without the words about reporting. */
-export const mediaSubject = (text: string): string => (MEDIA_ASK.test(text) ? text.replace(MEDIA_WORDS, " ") : text);
+/** Asking to be shown reporters, not just mentioning them ("a memo for reporters"). */
+const MEDIA_FIND = new RegExp(
+  `\\b(?:which|what|find|list|identify|show|need|get|looking for)\\s+(?:(?:me|us|of|the|any|some|all|national|local|tv|television|news)\\s+){0,3}${MEDIA_PEOPLE}\\b|(?<!\\b(?:for|to|with|brief|tell)\\s+(?:the\\s+)?)\\b${MEDIA_PEOPLE}\\s+(?:who |that )?(?:have )?(?:cover|report|writ)|\\bwho(?:'s| is| has|'ve| have)? (?:been )?(?:reports?|reported|reporting|covers?|covered|covering) (?:on|about|\\w+)`,
+  "i",
+);
 
 export function readIntent(text: string): MapIntent {
   const t = text.toLowerCase();
-  if (MEDIA_ASK.test(t)) return "media";
+  if (MEDIA_FIND.test(t)) return "media";
   if (/\b(prepare|prep|memo|background(?:er)?|talking points|briefing (?:book|paper|note)|research for)\b/.test(t)) return "prepare";
   if (/\b((?:press|news|public|media) (?:release|statement|announcement|advisory)s?|published (?:release|statement|announcement|report))\b/.test(t)) return "release";
+  if (MEDIA_ASK.test(t)) return "media";
+  // "Get me introduced to Sen. Smith" is a request; "bills introduced to help veterans" is not.
+  if (/\b(?:get(?:ting)? (?:me |us )?|(?:want|like|need|hope|hoping|ask(?:ing)?) to be )introduced to\b|\bintroduced to (?:sen|rep|senator|representative|congress(?:man|woman|member))\b/.test(t)) return "introduction";
   if (/\b(introduc(?:tions?|tory|ing|es?(?! (?:a |an |the |new )?(?:bill|act|legislation|resolution)))|meet(?:ing)?s? with|(?:request|get|set up|schedule|arrange) (?:a |an |the )?(?:\w+ )?(?:meeting|call|intro)|reach(?: out)?|connect(?:ion)? (?:with|to)|get in front of|talk (?:to|with)|warm path)\b/.test(t)) return "introduction";
   // "Which offices are working on…" asks for people in Congress, not for a bill's status.
   if (/\bwhich\b.{0,24}\b(?:offices?|members?|lawmakers?|senators?|representatives?|sponsors?)\b|\bwhat\b.{0,24}\b(?:offices|members|lawmakers|senators|representatives|sponsors)\b(?! of the public)|\bwho\b.{0,24}\b(?:sponsor(?:s|ed|ing)?|introduced|in congress)\b/.test(t)) return "introduction";
@@ -182,9 +188,10 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /**
  * The subject of the objective, as plain words: the only part sent to
  * Congress.gov and GovInfo. `privateNames` (the firm, its clients, its
- * contacts, and any member named) are taken out first.
+ * contacts, and any member named) are taken out first, and only then the words
+ * about reporting: the other way round, "Acme Reports" would leave "Acme" behind.
  */
-export function readTopic(text: string, privateNames: string[] = []): string[] {
+export function readTopic(text: string, privateNames: string[] = [], dropMediaWords = false): string[] {
   const plain = (s: string) => s.replace(/[\u2018\u2019]/g, "'").trim();
   let t = plain(text).replace(BILL_REF, " ");
   for (const name of [...privateNames].sort((a, b) => b.length - a.length)) {
@@ -192,6 +199,8 @@ export function readTopic(text: string, privateNames: string[] = []): string[] {
     const parts = plain(name).split(/[\s-]+/).filter(Boolean).map(escapeRe);
     if (plain(name).length >= 2) t = t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${parts.join("[\\s-]+")}(?![\\p{L}\\p{N}])`, "giu"), " ");
   }
+  // "Which reporters cover rural broadband" → rural broadband.
+  if (dropMediaWords && MEDIA_ASK.test(text)) t = t.replace(MEDIA_WORDS, " ");
   const wordsOf = (s: string) => {
     const seen = new Set<string>();
     return (s.match(TOPIC_WORD) ?? []).filter((w) => {

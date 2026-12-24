@@ -18,7 +18,7 @@ import {
   type MediaStory,
   type OutletKey,
 } from "@shared/media-directory";
-import { matchesStory, mediaSubject, readTopic } from "@shared/strategy-map";
+import { matchesStory, readTopic } from "@shared/strategy-map";
 
 const DAYS = 180;
 const MAX_ROWS = 12_000;
@@ -107,7 +107,7 @@ function directory(clientId: string): Promise<Directory> {
   return value;
 }
 
-function present(p: Person, stories: Story[]): MediaPerson {
+function present(p: Person, stories: Story[], matched = false): MediaPerson {
   const counts = new Map<string, number>();
   for (const s of p.stories) if (s.section) counts.set(s.section, (counts.get(s.section) ?? 0) + 1);
   // Sister titles share reporters: name the one the first story shown ran in.
@@ -124,6 +124,7 @@ function present(p: Person, stories: Story[]): MediaPerson {
     sections: Array.from(counts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([s]) => s),
     stories: stories.slice(0, STORIES_SHOWN).map(({ title, url, date, from }) => ({ title, url, date, outlet: OUTLETS[from].name })),
     total: stories.length,
+    matched,
     contact: outlet.contact,
   };
 }
@@ -136,7 +137,7 @@ export async function reportersOn(clientId: string, topic: string[]): Promise<Me
     .map((p) => ({ p, stories: p.stories.filter((s) => matchesStory(topic, s.title, s.summary)) }))
     .filter((x) => x.stories.length > 0)
     .sort((a, b) => newestFirst(a.stories[0], b.stories[0]))
-    .map((x) => present(x.p, x.stories));
+    .map((x) => present(x.p, x.stories, true));
 }
 
 export async function searchMedia(clientId: string, input: { query: string; outlet?: OutletKey | null; onAir?: boolean }): Promise<MediaSearch> {
@@ -157,7 +158,7 @@ export async function searchMedia(clientId: string, input: { query: string; outl
     const listed = new Set(named.map((p) => p.id));
     // "Politico" asks for the outlet, not for stories that mention it.
     const outletAsked = Object.values(OUTLETS).some((o) => o.name.toLowerCase() === q);
-    const words = outletAsked ? [] : readTopic(mediaSubject(query));
+    const words = outletAsked ? [] : readTopic(query, [], true);
     const onTopic = (await reportersOn(clientId, words)).filter((p) => !listed.has(p.id));
     topic = onTopic.length > 0 || named.length === 0 ? words.join(" ") || null : null;
     found = [...named.sort((a, b) => newestFirst(a.stories[0], b.stories[0])).map((p) => present(p, p.stories)), ...onTopic];

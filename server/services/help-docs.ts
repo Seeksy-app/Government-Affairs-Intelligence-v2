@@ -212,7 +212,7 @@ Tip: pin **Staff Directory** to Today with **Shortcuts → Customize**.`,
 
 It covers the outlets in your news feed plus a short list of national broadcasters, so someone missing here may still cover your issue.
 
-In **Strategy**, ask "Which reporters cover…?", or look under **Who has reported on this** beside any map. A research project has the same lookup.`,
+In **Strategy**, ask "Which reporters cover…?", or look under **Who has reported on this** on the map for a bill, a member, a hearing or a release. Casework maps don't have it. A research project has the same lookup.`,
       },
       {
         slug: "tracking-bills",

@@ -56,8 +56,10 @@ export type MediaPerson = {
   /** The outlet's own sections these stories were filed under. */
   sections: string[];
   stories: MediaStory[];
-  /** Stories found, on the topic when there is one. */
+  /** Stories found: only those on the topic when `matched`, otherwise all of theirs. */
   total: number;
+  /** Listed for what they reported, not because the search was their name or outlet. */
+  matched: boolean;
   contact: { label: string; url: string };
 };
 
@@ -118,7 +120,7 @@ const NOT_REPORTERS = new Set(["r.j. matson", "bill clark", "tom williams", "dev
 /** "GENE JOHNSON" is how one feed sends it, not how it's written. */
 const fixCaps = (s: string) => (s === s.toUpperCase() ? s.split(" ").map((w) => (w.length > 2 && !/^[IVX.]+$/.test(w) ? w.charAt(0) + w.slice(1).toLowerCase() : w)).join(" ") : s);
 /** A byline with one of these is an official's own essay, not a reporter's story. */
-const OFFICIAL = /(?:^|[,;&]\s*|\band\s+)(?:Rep|Reps|Sen|Sens|Gov|Gen|Adm|Amb|Secretary|Senator|Congress(?:man|woman))\b\.?\s/;
+const OFFICIAL = /(?:^|[,;&]\s*|\band\s+)(?:Rep|Reps|Sen|Sens|Gov|Gen|Adm|Amb|Secretary|Senator|Congress(?:man|woman))\b\.?\s/i;
 const PARTICLE = /^(?:van|von|der|den|de|del|della|di|da|dos|du|la|le|bin|al|el|ibn|ter|ten)$/;
 
 // Built with RegExp because the compile target predates the "u" flag in literals.

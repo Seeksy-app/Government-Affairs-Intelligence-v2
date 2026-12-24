@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button";
 import { friendlyError } from "@/lib/api-errors";
 import { mediaDate, useMediaSearch, type MediaLink } from "@/lib/media";
 import { MEDIA_QUERY_MAX } from "@shared/media-directory";
-import { formatEvidenceDate, type EvidenceRecord, type StrategyMap } from "@shared/strategy-map";
+import { formatEvidenceDate, screenObjective, type EvidenceRecord, type StrategyMap } from "@shared/strategy-map";
 
-export const openMedia = (topic: string) => navigate("/media", { state: { mediaTopic: topic.slice(0, MEDIA_QUERY_MAX) } satisfies MediaLink });
+/** Words we would refuse are left out, so they never sit in the history entry. */
+export const openMedia = (topic: string) => navigate("/media", { state: { mediaTopic: screenObjective(topic) ? "" : topic.slice(0, MEDIA_QUERY_MAX) } satisfies MediaLink });
 
 function Bylines({ rows, across }: { rows: Pick<EvidenceRecord, "title" | "detail" | "url" | "date">[]; across?: boolean }) {
   return (
@@ -65,12 +66,21 @@ export function MapReporters({ map }: { map: StrategyMap }) {
 export function ProjectReporters({ topic }: { topic: string }) {
   const [on, setOn] = useState(false);
   const query = topic.slice(0, MEDIA_QUERY_MAX);
-  const { data, isError, error, isFetching, refetch } = useMediaSearch({ query }, on);
+  const blocked = !!screenObjective(topic);
+  const { data, isError, error, isFetching, refetch } = useMediaSearch({ query }, on && !blocked);
   if (!on) {
     return (
       <Button type="button" size="sm" variant="outline" onClick={() => setOn(true)} data-testid="button-project-reporters">
         <Search className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Find reporters
       </Button>
+    );
+  }
+  if (blocked) {
+    return (
+      <div role="status" data-testid="project-reporters-blocked">
+        <p className="text-sm text-muted-foreground">We didn't search with this project's name, because it reads like it includes a marking, an ID number or something not public yet. Search by subject instead.</p>
+        <OpenAll topic="" label="Search the Media Directory" />
+      </div>
     );
   }
   if (isError) {
