@@ -232,6 +232,8 @@ export async function buildStrategyMap(input: {
   const sourceErrors = new Set<string>();
   // Every search sent out, so the page can say exactly what left the app.
   const asked = new Set<string>([search]);
+  // Once the sources are in (or given up on), nothing more may be sent.
+  let closed = false;
   // The firm's own saved stories: no outside source sees this. Read beside the
   // official sources, so it adds no wait of its own.
   const early = topic.length ? load("saved news", reportersOn(clientId, topic)) : null;
@@ -247,7 +249,7 @@ export async function buildStrategyMap(input: {
         let list = await ask(search);
         // "permitting reform": every other bill is a "reform", so look again for the subject alone.
         const subject = strongWords(topic).join(" ");
-        if (!bill && subject !== search && !list.some((b) => onTopic(topic, b))) list = oneEach([...list, ...(await ask(subject))]);
+        if (!closed && !bill && subject !== search && !list.some((b) => onTopic(topic, b))) list = oneEach([...list, ...(await ask(subject))]);
         // Nothing came back and a source failed: unknown, not empty.
         if (list.length === 0 && sourceErrors.size > 0) throw new Error(`${Array.from(sourceErrors).join(", ")} failed`);
         return list;
@@ -270,6 +272,8 @@ export async function buildStrategyMap(input: {
       ? load("member bills", api.getMemberBills(target.bioguideId, 250).then((r) => (r.sponsoredLegislation ?? []).filter((b) => b.congress === congress && b.type && b.title)))
       : Promise.resolve<Loaded<SponsoredBill[]>>({ ok: true, value: [] }),
   ]);
+
+  closed = true;
 
   const byTitle = !bills.ok
     ? []
