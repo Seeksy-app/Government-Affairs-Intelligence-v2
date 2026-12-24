@@ -72,7 +72,7 @@ async function load<T>(name: string, work: Promise<T>): Promise<Loaded<T>> {
 
 type Member = Awaited<ReturnType<CongressAPI["getCurrentMembersCached"]>>[number];
 type Bill = Awaited<ReturnType<CongressAPI["searchByKeyword"]>>[number];
-type SponsoredBill = Pick<Bill, "congress" | "type" | "number" | "title" | "introducedDate">;
+type SponsoredBill = Pick<Bill, "congress" | "type" | "number" | "title" | "introducedDate" | "shortTitles">;
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const isName = (text: string, name: string) => new RegExp(`(?<![\\p{L}])${escapeRe(name)}(?![\\p{L}])`, "iu").test(text);
@@ -101,7 +101,7 @@ const node = (id: string, title: string, subtitle: string, status: CheckStatus, 
   records,
 });
 
-const onTopic = (topic: string[], b: Bill) => matchesTopic(topic, b.title ?? "") || matchesTopic(topic, b.shortTitles ?? "");
+const onTopic = (topic: string[], b: Pick<Bill, "title" | "shortTitles">) => matchesTopic(topic, b.title ?? "") || matchesTopic(topic, b.shortTitles ?? "");
 
 const isNamed = (topic: string[], b: Bill) => new RegExp(`(?:^|;)\\s*(?:the )?${escapeRe(topic.join(" "))} act\\b`, "i").test(`${b.title};${b.shortTitles ?? ""}`);
 
@@ -239,8 +239,9 @@ export async function buildStrategyMap(input: {
     load("agency releases", recentReleases(setup.profile?.relevantAgencies ?? [])),
     // Phone and address are left out; only the office's own website is used.
     target && api ? load("member page", api.getMemberDetails(target.bioguideId)) : Promise.resolve<Loaded<null>>({ ok: true, value: null }),
-    // The named member's own bills this Congress. The topic isn't sent: we match the list here.
-    target && api
+    // The named member's own bills this Congress, for the routes that show them.
+    // The topic isn't sent: we match the list here.
+    target && api && (intent === "introduction" || intent === "release")
       ? load("member bills", api.getMemberBills(target.bioguideId, 250).then((r) => (r.sponsoredLegislation ?? []).filter((b) => b.congress === congress && b.type && b.title)))
       : Promise.resolve<Loaded<SponsoredBill[]>>({ ok: true, value: [] }),
   ]);
@@ -327,8 +328,8 @@ export async function buildStrategyMap(input: {
   const sponsorRecords: EvidenceRecord[] = [];
   const seenSponsor = new Set<string>();
   // A busy member's list can run past one page, so their bills from the search count too.
-  const own: SponsoredBill[] = !target ? [] : [...byTitle.filter((b) => b.sponsors?.[0]?.bioguideId === target.bioguideId), ...(ownBills.ok ? ownBills.value : [])].filter((b, i, all) => all.findIndex((x) => x.type === b.type && Number(x.number) === Number(b.number)) === i);
-  const ownMatches = own.filter((b) => (bill ? `${b.type}${b.number}`.toUpperCase() === bill : matchesTopic(topic, b.title)));
+  const own: SponsoredBill[] = !target ? [] : [...(bills.ok ? bills.value : []).filter((b) => b.sponsors?.[0]?.bioguideId === target.bioguideId), ...(ownBills.ok ? ownBills.value : [])].filter((b, i, all) => all.findIndex((x) => x.type === b.type && Number(x.number) === Number(b.number)) === i);
+  const ownMatches = own.filter((b) => (bill ? `${b.type}${b.number}`.toUpperCase() === bill : onTopic(topic, b)));
   const ownPartly = ownMatches.length === 0 && !bill ? closest(topic, own) : [];
   if (target) {
     for (const b of ownMatches.length ? ownMatches : ownPartly) {
@@ -363,7 +364,7 @@ export async function buildStrategyMap(input: {
     : [HOUSE_OFFICES, SENATE_OFFICES];
 
   const policyStaffNode = (id: string, title = "Policy staff"): MapNode => {
-    if (sponsorRecords.length === 0 && (target ? !ownBills.ok : !billsComplete || !rosterComplete)) return node(id, title, "Source unavailable", "unavailable", `Congress.gov or GovInfo ${DOWN}`);
+    if (sponsorRecords.length === 0 && (!billsComplete || (target ? !ownBills.ok : !rosterComplete))) return node(id, title, "Source unavailable", "unavailable", `Congress.gov or GovInfo ${DOWN}`);
     if (sponsorRecords.length > 0)
       return node(
         id,
