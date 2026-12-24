@@ -107,7 +107,7 @@ const UNRELEASED =
 // Social Security, DoD ID, VA file, USCIS receipt and "claim no. 123456" styles.
 // Public references stay allowed: "EPA docket no. 2026-1234", "SEC File No. S7-12-22".
 const PERSONAL_ID =
-  /\b\d{3}-\d{2}-\d{4}\b|(?<![\d.-])\d{9}(?![\d-])|\bDoD\s?ID\b|\bc-?\d{7,9}\b|\b[a-z]{3}\d{10}\b|\b(?:claim|case|(?<!\b(?:sec|public|comment|rulemaking|regulatory)\s)file|(?:my|his|her|their|[a-z]+['’]s|appeals?|court|board|bva)\s+docket|receipt|appeal|alien|policy|account)\s*(?:numbers?|nos?\.?|id|#)\s*(?:is|:)?\s*[a-z]{0,4}-?\d[\d-]{3,}/i;
+  /\b\d{3}-\d{2}-\d{4}\b|(?<![\d.-])\d{9}(?![\d-])|\bDoD\s?ID\b|\bc-?\d{7,9}\b|\b[a-z]{3}\d{10}\b|\b(?:claim|case|(?<!\b(?:sec|public|comment|rulemaking|regulatory)\s)file|(?:my|his|her|their|[a-z]+['’]s|appeals?|court|board|bva|personal|private|individual|claims?|case|hearing|disability|benefits?)\s+docket|receipt|appeal|alien|policy|account)\s*(?:numbers?|nos?\.?|id|#)\s*(?:is|:)?\s*[a-z]{0,4}-?\d[\d-]{3,}/i;
 
 /** Why this text must not be sent or stored, or null when it may be. Never quotes the text. */
 export function screenObjective(raw: string): string | null {

@@ -8426,7 +8426,10 @@ Keep the response practical, actionable, and under 500 words.`;
         .safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: `Describe your objective in ${OBJECTIVE_MIN} to ${OBJECTIVE_MAX} characters.` });
       const { pageFirm, ...request } = parsed.data;
-      if (pageFirm && pageFirm !== clientId) {
+      // null: an admin's page that wasn't viewing as any firm. Their own firm, if
+      // they have one, is still fine; a firm since picked in another tab isn't.
+      const viewingAs = clientId === req.session?.impersonatingClientId;
+      if (pageFirm ? pageFirm !== clientId : pageFirm === null && viewingAs) {
         return res.status(409).json({ message: "You switched firms in another tab, so nothing was looked up. Reload this page to carry on with that firm." });
       }
       const blocked = screenObjective(request.objective);
