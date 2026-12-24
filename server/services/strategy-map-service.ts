@@ -104,14 +104,17 @@ const node = (id: string, title: string, subtitle: string, status: CheckStatus, 
   records,
 });
 
-const onTopic = (topic: string[], b: Pick<Bill, "title" | "shortTitles">) => matchesTopic(topic, b.title ?? "") || matchesTopic(topic, b.shortTitles ?? "");
+type Titled = Pick<Bill, "title" | "shortTitles">;
+const shortTitles = (b: Titled) => (b.shortTitles ?? "").split(";").filter((t) => t.trim());
+/** By official title, or by one short title that covers the whole topic. */
+const onTopic = (topic: string[], b: Titled) => matchesTopic(topic, b.title ?? "") || shortTitles(b).some((t) => topicShare(topic, t) === 1);
 
 const isNamed = (topic: string[], b: Bill) => new RegExp(`(?:^|;)\\s*(?:the )?${escapeRe(topic.join(" "))} act\\b`, "i").test(`${b.title};${b.shortTitles ?? ""}`);
 
 /** Bills whose title covers at least half the topic, closest first. */
-const closest = <T extends { title: string }>(topic: string[], list: T[]): T[] =>
+const closest = <T extends Titled>(topic: string[], list: T[]): T[] =>
   list
-    .map((b) => ({ b, share: topicShare(topic, b.title ?? "") }))
+    .map((b) => ({ b, share: Math.max(...[b.title ?? "", ...shortTitles(b)].map((t) => topicShare(topic, t))) }))
     .filter((x) => x.share >= 0.5)
     .sort((x, y) => y.share - x.share)
     .map((x) => x.b);
