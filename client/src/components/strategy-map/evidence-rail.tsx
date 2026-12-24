@@ -110,7 +110,9 @@ export function EvidenceRail({
             {example
               ? "This is an example. Map your own objective to save a route."
               : found === 0
-                ? "No evidence was found for this route, so there is nothing to save yet."
+                ? route.nodes.some((n) => n.status === "unavailable")
+                  ? "A source didn't answer, so there is nothing to save yet. Map it again in a few minutes."
+                  : "No evidence was found for this route, so there is nothing to save yet."
                 : "You choose the strategy and confirm before anything is saved."}
           </p>
         </div>

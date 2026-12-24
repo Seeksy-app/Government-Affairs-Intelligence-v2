@@ -1,7 +1,7 @@
 const CONGRESS_API_BASE = "https://api.congress.gov/v3";
 
 // Shared across CongressAPI instances (routes construct one per request).
-let memberRosterCache: { members: SimpleMember[]; fetchedAt: number } | null = null;
+let memberRosterCache: { members: SimpleMember[]; complete: boolean; fetchedAt: number } | null = null;
 const MEMBER_ROSTER_TTL_MS = 60 * 60 * 1000;
 
 interface CongressBill {
@@ -358,6 +358,8 @@ export class CongressAPI {
   async getCurrentMembers(options: {
     chamber?: 'house' | 'senate';
     limit?: number;
+    /** Called when a page fails, so the list returned is known to be incomplete. */
+    onError?: () => void;
   } = {}): Promise<SimpleMember[]> {
     const { chamber } = options;
     const allMembers: CongressMember[] = [];
@@ -382,6 +384,7 @@ export class CongressAPI {
         offset += pageSize;
       } catch (e) {
         console.error(`Error fetching members at offset ${offset}:`, e);
+        options.onError?.();
         break;
       }
     }
@@ -468,14 +471,19 @@ export class CongressAPI {
   // The roster changes rarely; cache it so portrait lookups on contact
   // creation don't re-crawl the ~3-page member list every time.
   async getCurrentMembersCached(): Promise<SimpleMember[]> {
-    if (memberRosterCache && Date.now() - memberRosterCache.fetchedAt < MEMBER_ROSTER_TTL_MS) {
-      return memberRosterCache.members;
+    return (await this.getRoster()).members;
+  }
+
+  /** The cached roster, and whether every page of it loaded. A partial one is retried after 5 minutes. */
+  async getRoster(): Promise<{ members: SimpleMember[]; complete: boolean }> {
+    if (memberRosterCache) {
+      const ttl = memberRosterCache.complete ? MEMBER_ROSTER_TTL_MS : 5 * 60_000;
+      if (Date.now() - memberRosterCache.fetchedAt < ttl) return memberRosterCache;
     }
-    const members = await this.getCurrentMembers({});
-    if (members.length > 0) {
-      memberRosterCache = { members, fetchedAt: Date.now() };
-    }
-    return members;
+    let complete = true;
+    const members = await this.getCurrentMembers({ onError: () => (complete = false) });
+    if (members.length > 0) memberRosterCache = { members, complete, fetchedAt: Date.now() };
+    return { members, complete };
   }
 
   // Official portrait for a contact who is a current member of Congress.

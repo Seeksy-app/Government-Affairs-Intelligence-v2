@@ -148,7 +148,7 @@ const NOISE = new Set(
 /** Words too common to match on by themselves. */
 const WEAK = new Set("access administration agency benefits care department federal funding government national program programs reform services service state states system systems".split(" "));
 
-const BILL_REF = /\b(H\.?\s?R\.?|S\.|H\.\s?J\.\s?Res\.|S\.\s?J\.\s?Res\.|H\.\s?Con\.\s?Res\.|S\.\s?Con\.\s?Res\.|H\.\s?Res\.|S\.\s?Res\.)\s*(\d{1,5})\b/i;
+const BILL_REF = /\b(H\.?\s?R\.?|S\.|S(?=\d)|H\.\s?J\.\s?Res\.|S\.\s?J\.\s?Res\.|H\.\s?Con\.\s?Res\.|S\.\s?Con\.\s?Res\.|H\.\s?Res\.|S\.\s?Res\.)\s*(\d{1,5})\b/i;
 
 /** "H.R. 1234" → "HR1234", the form the bill search looks up directly. */
 export function billRef(text: string): string | null {
@@ -168,9 +168,12 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * contacts, and any member named) are taken out first.
  */
 export function readTopic(text: string, privateNames: string[] = []): string[] {
-  let t = text.replace(BILL_REF, " ");
+  const plain = (s: string) => s.replace(/[\u2018\u2019]/g, "'").trim();
+  let t = plain(text).replace(BILL_REF, " ");
   for (const name of [...privateNames].sort((a, b) => b.length - a.length)) {
-    if (name.trim().length >= 2) t = t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(name.trim())}(?![\\p{L}\\p{N}])`, "giu"), " ");
+    // Extra spaces, or a hyphen for a space, must not let a name through.
+    const parts = plain(name).split(/[\s-]+/).filter(Boolean).map(escapeRe);
+    if (plain(name).length >= 2) t = t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${parts.join("[\\s-]+")}(?![\\p{L}\\p{N}])`, "giu"), " ");
   }
   const wordsOf = (s: string) => {
     const seen = new Set<string>();
@@ -198,7 +201,8 @@ const stem = (w: string) => {
  */
 export function matchesTopic(topic: string[], text: string, any = false): boolean {
   const strong = topic.filter((w) => !WEAK.has(w.toLowerCase()));
-  const words = (strong.length ? strong : topic).map(stem);
+  // Split like the text is, so "mental-health" matches "Mental Health".
+  const words = (strong.length ? strong : topic).flatMap((w) => w.match(TOKEN) ?? []).map(stem);
   if (words.length === 0) return false;
   const tokens = (text.match(TOKEN) ?? []).map(stem);
   const hits = words.filter((w) => tokens.some((t) => t === w || (w.length >= 5 && t.startsWith(w)))).length;
@@ -257,7 +261,7 @@ export function routeNotes(map: StrategyMap, route: MapRoute): string {
     for (const r of n.records) {
       const when = formatEvidenceDate(r.date);
       const title = r.url && /^https:\/\//.test(r.url) ? `[${mdSafe(r.title)}](${r.url.replace(/[()\s]/g, encodeURIComponent)})` : mdSafe(r.title);
-      lines.push(`- ${title}. ${r.source}${when ? `, ${r.dateLabel.toLowerCase()} ${when}` : ", no date given"}`);
+      lines.push(`- ${title}${r.detail ? ` (${mdSafe(r.detail)})` : ""}. ${r.source}${when ? `, ${r.dateLabel.toLowerCase()} ${when}` : ", no date given"}`);
     }
     lines.push("");
   }

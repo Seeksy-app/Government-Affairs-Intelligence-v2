@@ -61,19 +61,21 @@ export function StrategyMapView({
   });
 
   const run = (text: string, intent?: MapIntent) => {
+    // One at a time, so a slower, older answer can't replace a newer one.
+    if (build.isPending) return;
     const goal = text.trim();
     // Checked here first, so text that shouldn't leave this computer doesn't.
     const reason = screenObjective(goal);
     setBlocked(reason);
     build.reset();
-    if (reason || goal.length < OBJECTIVE_MIN || build.isPending) return;
+    if (reason || goal.length < OBJECTIVE_MIN) return;
     build.mutate({ objective: goal, intent, firmClientId: scope === OWN ? null : scope });
   };
 
   const useText = (text: string) => {
     setState((s) => ({ ...s, objective: text }));
     setBlocked(null);
-    build.reset();
+    if (!build.isPending) build.reset();
     input.current?.scrollIntoView({ block: "center", behavior: "smooth" });
     input.current?.focus({ preventScroll: true });
   };
@@ -246,7 +248,7 @@ export function StrategyMapView({
                       </button>
                       <p>
                         <span className="block text-[12px] text-muted-foreground">Evidence</span>
-                        {count === 0 ? "None found" : `${count} ${count === 1 ? "record" : "records"}`}
+                        {count === 0 ? (r.nodes.some((n) => n.status === "unavailable") ? "Source unavailable" : "None found") : `${count} ${count === 1 ? "record" : "records"}`}
                       </p>
                       <p>
                         <span className="block text-[12px] text-muted-foreground">Still open</span>

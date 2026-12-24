@@ -39,15 +39,19 @@ export function SaveRouteDialog({ map, route, onClose }: { map: StrategyMap; rou
         await queryClient.invalidateQueries({ queryKey: ["/api/strategy/boards"], exact: true });
         setPicked(id);
       }
-      await apiRequest("POST", `/api/strategy/boards/${id}/cards`, {
-        entityType: "plan",
-        entityId: key,
-        entityName: `${route.name}: ${map.objective}`.slice(0, 160),
-        entityMeta: { title: "From Strategy Map", office: map.workspace.firmClientId ? `For ${map.workspace.name}` : map.workspace.name },
-        stage: "Identify",
-        notes: routeNotes(map, route),
-      });
-      await queryClient.invalidateQueries({ queryKey: cardsKey(id) });
+      try {
+        await apiRequest("POST", `/api/strategy/boards/${id}/cards`, {
+          entityType: "plan",
+          entityId: key,
+          entityName: `${route.name}: ${map.objective}`.slice(0, 160),
+          entityMeta: { title: "From Strategy Map", office: map.workspace.firmClientId ? `For ${map.workspace.name}` : map.workspace.name },
+          stage: "Identify",
+          notes: routeNotes(map, route),
+        });
+      } finally {
+        // After a failure too: the card may have been saved and only the reply lost.
+        await queryClient.invalidateQueries({ queryKey: cardsKey(id) });
+      }
       return { id, name };
     },
     onSuccess: ({ id, name }) => {

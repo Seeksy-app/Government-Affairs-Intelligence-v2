@@ -173,12 +173,14 @@ export async function buildStrategyMap(input: {
     "member list",
     (async () => {
       if (!api) throw new Error("no key");
-      const list = await api.getCurrentMembersCached();
-      if (list.length === 0) throw new Error("empty list");
+      const list = await api.getRoster();
+      if (list.members.length === 0) throw new Error("empty list");
       return list;
     })(),
   );
-  const members = roster.ok ? namedMembers(objective, roster.value) : [];
+  const members = roster.ok ? namedMembers(objective, roster.value.members) : [];
+  // With part of the list missing, "not on it" proves nothing.
+  const rosterComplete = roster.ok && roster.value.complete;
   const target = members.length === 1 ? members[0] : null;
 
   // The firm's, its clients' and its contacts' names never leave the server.
@@ -226,6 +228,8 @@ export async function buildStrategyMap(input: {
       : bills.value.filter((b) => matchesTopic(topic, b.title ?? ""));
   // Only a bill number was given: its own title says what to look for elsewhere.
   const words = topic.length ? topic : readTopic(matchedBills[0]?.title ?? "");
+  // A partly failed search can show what it found, but not that nothing exists.
+  const billsComplete = bills.ok && sourceErrors.size === 0;
   const searched = `Official sources were searched only for "${search}".`;
 
   const topicLabel = [bill?.replace(/^([A-Z]+)(\d+)$/, "$1 $2"), topic.join(" ")].filter(Boolean).join(" · ");
@@ -238,9 +242,9 @@ export async function buildStrategyMap(input: {
   };
   const partial = sourceErrors.size > 0 ? ` ${Array.from(sourceErrors).join(" and ")} only partly answered, so some may be missing.` : "";
   const billsNode = (id: string): MapNode => {
-    if (!bills.ok) return node(id, "Matching bills", "Source unavailable", "unavailable", `Congress.gov or GovInfo ${DOWN}`);
+    if (matchedBills.length === 0 && !billsComplete) return node(id, "Matching bills", "Source unavailable", "unavailable", `Congress.gov or GovInfo ${DOWN}`);
     if (matchedBills.length === 0)
-      return node(id, "Matching bills", "None found", "missing", `No bill title in the ${congress}th Congress matches ${bill ? topicLabel : about}.${partial}`);
+      return node(id, "Matching bills", "None found", "missing", `No bill title in the ${congress}th Congress matches ${bill ? topicLabel : about}.`);
     return node(
       id,
       "Matching bills",
@@ -257,10 +261,10 @@ export async function buildStrategyMap(input: {
     );
   };
   const lastActionNode = (id: string): MapNode => {
-    if (!bills.ok) return node(id, "Latest official action", "Source unavailable", "unavailable", `Congress.gov ${DOWN}`);
     const acted = matchedBills
       .filter((b) => b.latestAction?.text)
       .sort((a, b) => (b.latestAction!.actionDate ?? "").localeCompare(a.latestAction!.actionDate ?? ""));
+    if (acted.length === 0 && !billsComplete) return node(id, "Latest official action", "Source unavailable", "unavailable", `Congress.gov or GovInfo ${DOWN}`);
     if (acted.length === 0) return node(id, "Latest official action", "None found", "missing", "No recorded action, because no bill title matched.");
     return node(
       id,
@@ -281,7 +285,7 @@ export async function buildStrategyMap(input: {
 
   // Offices with a public record on the topic: sponsors of matching bills who
   // are still on the official list of current members.
-  const current = new Set(roster.ok ? roster.value.map((m) => m.bioguideId) : []);
+  const current = new Set(roster.ok ? roster.value.members.map((m) => m.bioguideId) : []);
   const sponsorRecords: EvidenceRecord[] = [];
   const seenSponsor = new Set<string>();
   for (const b of matchedBills) {
@@ -306,7 +310,7 @@ export async function buildStrategyMap(input: {
     : [HOUSE_OFFICES, SENATE_OFFICES];
 
   const policyStaffNode = (id: string, title = "Policy staff"): MapNode => {
-    if (!bills.ok || !roster.ok) return node(id, title, "Source unavailable", "unavailable", `Congress.gov ${DOWN}`, []);
+    if (sponsorRecords.length === 0 && (!billsComplete || !rosterComplete)) return node(id, title, "Source unavailable", "unavailable", `Congress.gov or GovInfo ${DOWN}`);
     if (sponsorRecords.length > 0)
       return node(
         id,
@@ -338,6 +342,12 @@ export async function buildStrategyMap(input: {
       officePages,
     );
 
+  /** Only a bill number was given and the bill wasn't read, so there is no title to match on. */
+  const noTitle = (id: string, title: string): MapNode =>
+    billsComplete
+      ? node(id, title, "None found", "missing", `We couldn't find ${topicLabel}, so there was no title to match. Check the number, or add the subject.`)
+      : node(id, title, "Not checked", "unavailable", `We couldn't read ${topicLabel} just now, so there was no title to match. Add the subject, or try again in a few minutes.`);
+
   // ── Committee meetings ──────────────────────────────────────────────────
   const now = Date.now();
   const topical = (meetings.ok ? meetings.value.list : []).filter(
@@ -358,7 +368,9 @@ export async function buildStrategyMap(input: {
   });
   const staleNote = meetings.ok && meetings.value.stale ? " Congress.gov only partly answered, so this may be an older copy." : "";
   const eventNode = (id: string, title: string, list: CommitteeMeetingSummary[], when: "ahead" | "held"): MapNode => {
-    if (!meetings.ok) return node(id, title, "Source unavailable", "unavailable", `The Congress.gov committee calendar ${DOWN}`);
+    if (!meetings.ok || (list.length === 0 && meetings.value.stale))
+      return node(id, title, "Source unavailable", "unavailable", `The Congress.gov committee calendar ${DOWN}`);
+    if (words.length === 0) return noTitle(id, title);
     if (list.length === 0)
       return node(
         id,
@@ -366,8 +378,8 @@ export async function buildStrategyMap(input: {
         when === "ahead" ? "None listed yet" : "None found",
         "missing",
         when === "ahead"
-          ? `No upcoming committee meeting on Congress.gov matches ${about}. New ones are usually posted close to the date.${staleNote}`
-          : `No recent committee meeting on Congress.gov matches ${about}.${staleNote}`,
+          ? `No upcoming committee meeting on Congress.gov matches ${about}. New ones are usually posted close to the date.`
+          : `No recent committee meeting on Congress.gov matches ${about}.`,
       );
     return node(
       id,
@@ -399,6 +411,7 @@ export async function buildStrategyMap(input: {
   const matchedReleases = releases.ok ? releases.value.filter((r) => matchesTopic(words, `${r.title} ${r.summary ?? ""}`)) : [];
   const releaseNode = (id: string, title = "Agency releases"): MapNode => {
     if (!releases.ok) return node(id, title, "Source unavailable", "unavailable", `The stored agency releases ${DOWN}`);
+    if (words.length === 0) return noTitle(id, title);
     const scope = followed ? "the agencies your firm follows" : "the agencies we collect";
     if (matchedReleases.length === 0)
       return node(id, title, "None found", "missing", `No release from the last ${RELEASE_DAYS} days in ${scope} matches ${about}.`);
@@ -514,7 +527,7 @@ export async function buildStrategyMap(input: {
         members.length > 1 ? "missing" : "reference",
         members.length > 1
           ? `That name matches ${members.slice(0, 4).map((m) => `${memberName(m)} (${m.state})`).join(", ")}. Add a first name or state.`
-          : !roster.ok
+          : !rosterComplete
             ? `The official member list ${DOWN}`
             : TITLED.test(objective)
               ? "We couldn't match that name to a current member of Congress. Check the spelling."
