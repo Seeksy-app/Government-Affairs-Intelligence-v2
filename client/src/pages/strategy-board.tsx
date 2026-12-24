@@ -2253,7 +2253,9 @@ export default function StrategyBoardPage() {
   // Each person's work in each firm is kept apart, so an admin who switches
   // firms never sees the last one's objective.
   const { user } = useAuth();
-  const { data: role, isFetching: roleChanging, refetch: retryRole } = useQuery<{ impersonatingClientId?: string; clientId?: string }>({ queryKey: ["/api/user/role"] });
+  const { data: lastRole, isFetching: roleChanging, isError: roleFailed, refetch: retryRole } = useQuery<{ impersonatingClientId?: string; clientId?: string }>({ queryKey: ["/api/user/role"] });
+  // A failed check keeps the last answer, which may be the firm just left.
+  const role = roleFailed ? undefined : lastRole;
   const mapView = useMapView(`${user?.id ?? "?"}:${role?.impersonatingClientId ?? role?.clientId ?? "none"}`);
   const [pathfinderPrefill, setPathfinderPrefill] = useState<string | null>(null);
   const [billPrefill, setBillPrefill] = useState<string | null>(null);
