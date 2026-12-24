@@ -411,3 +411,23 @@ html:not(.dark) .ga-ui {
     font-size: 32px;
   }
 }
+
+/* Strategy (Dec 2026): warm white canvas and stronger text under a navy header. */
+html:not(.dark) .ga-strategy {
+  --background: 40 33% 97%;
+  --muted: 40 24% 93%;
+  --muted-foreground: 214 22% 33%;
+  --border: 36 16% 84%;
+  --card-border: 36 16% 84%;
+  --input: 36 10% 62%;
+  --primary: 206 72% 32%;
+  --primary-border: hsl(206 72% 28%);
+  --accent: 40 24% 93%;
+}
+.dark .ga-strategy {
+  --primary: 199 89% 62%;
+  --primary-foreground: 214 55% 10%;
+}
+.ga-serif {
+  font-family: Georgia, 'Times New Roman', serif;
+}

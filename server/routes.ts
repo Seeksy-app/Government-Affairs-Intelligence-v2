@@ -8425,6 +8425,12 @@ Keep the response practical, actionable, and under 500 words.`;
       if (!parsed.success) return res.status(400).json({ message: `Describe your objective in ${OBJECTIVE_MIN} to ${OBJECTIVE_MAX} characters.` });
       const blocked = screenObjective(parsed.data.objective);
       if (blocked) return res.status(422).json({ message: blocked });
+      // The page handles these itself and never sends them. If one arrives
+      // anyway (an old tab), stop before anything goes to an outside source.
+      const { readsAsCasework } = await import("@shared/casework");
+      if (readsAsCasework(parsed.data.objective)) {
+        return res.status(422).json({ message: "This reads like one person's case with a federal agency, so nothing was looked up or saved. Refresh the page to see which offices can help." });
+      }
 
       const { buildStrategyMap, StrategyMapError } = await import("./services/strategy-map-service");
       try {
@@ -8438,6 +8444,32 @@ Keep the response practical, actionable, and under 500 words.`;
     } catch (error: any) {
       console.error("[strategy-map] failed:", error?.message);
       res.status(500).json({ message: "We couldn't map that just now. Try again in a moment." });
+    }
+  });
+
+  // Casework: the congressional offices for one state. Takes a state and, if
+  // chosen, a House member's public ID. Anything about the case is refused, so
+  // it can't be sent here by mistake. Reads public pages only; saves nothing.
+  app.post("/api/strategy/casework-offices", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = await getClientId(req);
+      if (!clientId) return res.status(403).json({ message: "Your account isn't linked to a firm yet." });
+      const { STATES } = await import("@shared/casework");
+      const parsed = z
+        .object({
+          state: z.string().refine((s) => Object.prototype.hasOwnProperty.call(STATES, s)),
+          memberId: z.string().regex(/^[A-Z]\d{6}$/).nullish(),
+        })
+        .strict()
+        .safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: "Choose a state from the list." });
+      const { officesForState } = await import("./services/casework-offices");
+      const offices = await officesForState(parsed.data.state, parsed.data.memberId);
+      res.setHeader("Cache-Control", "no-store");
+      res.json(offices);
+    } catch (error: any) {
+      console.error("[casework] failed:", error?.message);
+      res.status(502).json({ message: "The official member list didn't answer just now. Try again, or use the official pages below." });
     }
   });
 

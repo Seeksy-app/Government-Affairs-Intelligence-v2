@@ -1,3 +1,4 @@
+import { forgetFirmData } from "@/lib/firm-cache";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -114,7 +115,7 @@ export default function AdminClients() {
     },
     onSuccess: (_, clientId) => {
       const client = clients?.find(c => c.id === clientId);
-      queryClient.invalidateQueries({ queryKey: ["/api/user/role"] });
+      forgetFirmData();
       toast({ title: `Now viewing as ${client?.name || 'client'}` });
       navigate("/dashboard");
     },

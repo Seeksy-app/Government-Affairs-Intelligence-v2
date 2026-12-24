@@ -2,7 +2,7 @@ import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { formatEvidenceDate, routeEvidence, type CheckStatus, type MapNode, type StrategyMap } from "@shared/strategy-map";
-import { ROUTE_TONE, type Selection } from "./route-diagram";
+import { ROUTE_TONE, RouteBadge, type Selection } from "./route-diagram";
 
 export const STATUS_LABEL: Record<CheckStatus, string> = {
   found: "Found",
@@ -15,14 +15,14 @@ export const STATUS_LABEL: Record<CheckStatus, string> = {
 function Check({ node, example, current }: { node: MapNode; example: boolean; current: boolean }) {
   return (
     <section
-      className={cn("-mx-2 rounded-md border-l-[3px] border-transparent px-2 py-1.5", current && "border-primary bg-primary/5")}
+      className={cn("rounded-md border bg-card px-3.5 py-3", current && "border-primary bg-primary/5 ring-1 ring-primary")}
       aria-current={current || undefined}
       data-testid={`evidence-${node.id}`}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <h4 className="text-[13px] font-bold">{node.title}</h4>
         {!example && (
-          <span className={cn("text-[12px] font-semibold", node.status === "found" ? "text-[#2b6e4d] dark:text-emerald-300" : "text-muted-foreground")}>
+          <span className={cn("text-[12px] font-semibold", node.status === "found" ? "text-[#0a5f56] dark:text-teal-300" : "text-muted-foreground")}>
             {STATUS_LABEL[node.status]}
           </span>
         )}
@@ -69,23 +69,24 @@ export function EvidenceRail({
 }) {
   const route = selected.kind === "route" ? (map.routes.find((r) => r.id === selected.route) ?? map.routes[0]) : null;
   const end = selected.kind === "start" ? map.start : selected.kind === "goal" ? map.goal : null;
+  const casework = map.intent === "casework";
   const found = route ? routeEvidence(route).length : 0;
 
   return (
     <>
-      <div className="border-b px-[17px] py-[14px]">
+      <div className={cn("flex items-center gap-2.5 border-b px-[18px] py-[14px]", route && ROUTE_TONE[route.id].soft)}>
+        {route && <RouteBadge id={route.id} />}
         <h3 className="text-[17px] font-bold tracking-[-0.2px]" aria-live="polite" data-testid="text-rail-title">
           {route ? `Route ${route.id} · Evidence` : selected.kind === "start" ? "Start · Details" : "Destination · Details"}
         </h3>
       </div>
-      <div className="space-y-2.5 px-[17px] py-[14px]">
+      <div className="space-y-2.5 px-[18px] py-[14px]">
         {route && (
           <>
-            <p className={cn("inline-block rounded bg-[#e4f1ea] px-2 py-1 text-[11px] font-bold uppercase tracking-[0.3px] text-[#2b6e4d] dark:bg-emerald-400/15 dark:text-emerald-200")}>
-              Potential, not confirmed
+            <p className={cn("text-[15px] font-bold leading-5", ROUTE_TONE[route.id].text)}>{route.name}</p>
+            <p className="text-[13px] text-muted-foreground">
+              <strong className="font-semibold text-foreground">What to verify.</strong> {casework ? "Official records. Confirm the right office." : "Potential, not confirmed."}
             </p>
-            <p className={cn("text-[13px] font-bold", ROUTE_TONE[route.id].text)}>{route.name}</p>
-            <p className="text-[14px] font-bold">What to verify</p>
             {route.nodes.map((n) => (
               <Check key={n.id} node={n} example={example} current={selected.kind === "route" && selected.nodeId === n.id} />
             ))}
@@ -98,11 +99,17 @@ export function EvidenceRail({
         {end && <Check node={end} example={example || selected.kind === "start"} current={false} />}
       </div>
       {route && (
-        <div className="border-t px-[17px] py-[14px]">
+        <div className="border-t px-[18px] py-[14px]">
           <h4 className="text-[14px] font-bold">Next action</h4>
           <p className="mb-3 mt-0.5 text-[13px] leading-[19px] text-muted-foreground" data-testid="rail-next-action">
             {route.nextAction}
           </p>
+          {casework ? (
+            <p className="text-[12.5px] text-muted-foreground" data-testid="text-case-not-saved">
+              Personal cases can't be saved to your pipeline. That keeps someone's private details out of your firm's records.
+            </p>
+          ) : (
+            <>
           <Button className="w-full text-[13px]" disabled={example || found === 0} onClick={() => onSave(route.id)} aria-describedby="save-route-hint" data-testid="button-save-route">
             Save route to pipeline
           </Button>
@@ -115,6 +122,8 @@ export function EvidenceRail({
                   : "No evidence was found for this route, so there is nothing to save yet."
                 : "You choose the strategy and confirm before anything is saved."}
           </p>
+            </>
+          )}
         </div>
       )}
     </>

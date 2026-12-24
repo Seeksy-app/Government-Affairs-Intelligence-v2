@@ -14,6 +14,7 @@ import { GlobalAIChat, openAIChat } from "@/components/global-ai-chat";
 import { GlobalSearch } from "@/components/global-search";
 
 import { ErrorBoundary } from "@/components/error-boundary";
+import { forgetFirmData } from "@/lib/firm-cache";
 import NotFound from "@/pages/not-found";
 import { LandingPage } from "@/components/landing-page";
 import AdminDashboard from "@/pages/admin-dashboard";
@@ -236,9 +237,9 @@ function AuthenticatedLayout() {
       return apiRequest("POST", "/api/admin/stop-impersonate");
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/user/role"] });
-      toast({ title: "Returned to admin view" });
       navigate("/admin");
+      forgetFirmData();
+      toast({ title: "Returned to admin view" });
     },
     onError: (error: Error) => {
       toast({ title: "Error exiting impersonation", description: error.message, variant: "destructive" });
