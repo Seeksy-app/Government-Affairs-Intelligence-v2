@@ -55,7 +55,9 @@ export function StrategyMapView({
     mutationFn: async (req: { objective: string; intent?: MapIntent; firmClientId: string | null }): Promise<StrategyMap> =>
       (await apiRequest("POST", "/api/strategy/map", req)).json(),
     onSuccess: (next) => {
-      setState((s) => ({ ...s, map: next, selected: ROUTE_A }));
+      // Open where there is something to read: the first route with evidence.
+      const first = next.routes.find((r) => routeEvidence(r).length > 0) ?? next.routes[0];
+      setState((s) => ({ ...s, map: next, selected: { kind: "route", route: first.id, nodeId: null } }));
       requestAnimationFrame(() => results.current?.focus({ preventScroll: true }));
     },
   });
