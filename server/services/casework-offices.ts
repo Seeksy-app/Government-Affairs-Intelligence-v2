@@ -78,11 +78,13 @@ function officePages(api: CongressAPI, m: Member) {
   const hit = officeCache.get(m.bioguideId);
   if (hit && hit.until > Date.now()) return hit.value;
   const read = async (): Promise<{ pages: Pick<CaseOffice, "website" | "helpPage">; keep: boolean }> => {
-    const site = officialUrl((await api.getMemberDetails(m.bioguideId))?.website);
+    const site = officialUrl((await api.getMemberDetails(m.bioguideId, AbortSignal.timeout(7_000)))?.website);
     if (!site) return { pages: { website: null, helpPage: null }, keep: false };
     try {
       const home = await readHomePage(site);
-      return { pages: { website: site.href, helpPage: home ? findHelpLink(home.html, home.at.href) : null }, keep: true };
+      const link = home && findHelpLink(home.html, home.at.href);
+      // Kept with the link, which may be shown from the cache hours later.
+      return { pages: { website: site.href, helpPage: link ? { ...link, checkedAt: new Date().toISOString() } : null }, keep: true };
     } catch (e) {
       console.warn(`[casework] ${site.hostname} not read: ${(e as Error)?.message}`);
       return { pages: { website: site.href, helpPage: null }, keep: false };
@@ -124,6 +126,6 @@ export async function officesForState(state: string, memberId?: string | null): 
     house: houseOffice,
     houseMembers: houseList.map((m) => ({ id: m.bioguideId, name: `${title(m, state)} ${m.firstName} ${m.lastName}`, district: m.district || null })),
     complete: roster.complete && roster.members.length > 0,
-    checkedAt: new Date().toISOString(),
+    checkedAt: new Date(roster.fetchedAt).toISOString(),
   };
 }

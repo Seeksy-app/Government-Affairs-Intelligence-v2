@@ -13,7 +13,7 @@ const ADJ = "(?:own|va|v\\.a\\.|veterans?['’]?s?['’]?|disability|service[- ]
 const THING = "(?:claim|appeal|application|case|petition|passport|visa|green card|refund|pension|back ?pay|disability rating|benefits (?:claim|decision|check|payment)s?|disability benefits|military records|service records|dd[- ]?214|discharge upgrade)";
 const KIN = "(?:husband|wife|spouse|partner|son|daughter|child|mother|mom|father|dad|parents?|brother|sister|grandmother|grandfather|uncle|aunt|friend|neighbou?r|client|constituent|employee|member)";
 const ONE_PERSON = `(?:my|his|her|(?:my|our|a|an|the|this|one)\\s+(?:(?:elderly|late|disabled|older)\\s+)?(?:${KIN}|veteran|widow|widower|retiree|service ?member|person|individual)['’]s)`;
-const AGENCY = "(?:the\\s+)?(?:va|v\\.a\\.|veterans affairs|department of veterans affairs|social security(?: administration)?|ssa|irs|uscis|immigration|passport (?:office|agency)|state department|medicare|fema|opm|army|navy|national archives|federal agency)";
+const AGENCY = "(?:the\\s+)?(?:va|v\\.a\\.?|veterans affairs|department of veterans affairs|social security(?: administration)?|ssa|irs|uscis|immigration|passport (?:office|agency)|state department|medicare|fema|opm|army|navy|national archives|federal agency)";
 const ANY = "(?:(?!about\\b|on\\b|for\\b|to\\b|with\\b|and\\b|who\\b|that\\b)[\\w'’.-]+\\s+){0,4}";
 const re = (s: string) => new RegExp(s, "i");
 
@@ -39,8 +39,18 @@ const LIKELY: RegExp[] = [
 const POLICY =
   /\b(?:(?<!gi )bills?|legislat\w+|laws?|acts?|amendments?|polic(?:y|ies)|reforms?|regulations?|rulemaking|(?:proposed|final|interim) rules?|funding|appropriations?|advoca\w+|lobby\w*|hearings?|markups?|grants?|co-?sponsor\w*|testi(?:mony|fy)|backlogs?|moderniz\w+|memo|research|press release|oversight|nationwide|all veterans)\b/i;
 
-/** "Make my case to the committee" is an argument, not somebody's case. */
-const ARGUMENT = /\b(?:mak\w+|build\w*|present\w*|stat(?:e|ing)|argu\w+|plead\w*|put\w*)\s+(?:[\w'’]+\s+){0,3}case\b|\bcase\s+(?:for|stud(?:y|ies)|law)\b/gi;
+/**
+ * "Make my case to the committee" is an argument, not somebody's case. "My case
+ * for asylum" and "a case for disability benefits" are somebody's case, so they
+ * are left in.
+ */
+const SOUGHT = "(?!\\s+for\\s+(?:an?\\s+|my\\s+|his\\s+|her\\s+|their\\s+)?(?:asylum|citizenship|naturalization|immigration|visa|green card|passport|refund|disability|benefits?|ssdi|ssi|social security|va|v\\.a|medicare|medicaid|compensation|back ?pay|pension)\\b)";
+const ARGUMENT = new RegExp(
+  `\\b(?:mak\\w+|build\\w*|present\\w*|stat(?:e|ing)|argu\\w+|plead\\w*|put\\w*)\\s+(?:[\\w'’]+\\s+){0,3}case\\b${SOUGHT}` +
+    `|(?<!\\b(?:my|his|her|their|\\w+['’]s)\\s+(?:[\\w-]+\\s+){0,2})\\bcase${SOUGHT}\\s+for\\b` +
+    "|\\bcase\\s+(?:stud(?:y|ies)|law)\\b",
+  "gi",
+);
 
 /** True when the words describe one person's case rather than a policy goal. */
 export function readsAsCasework(raw: string): boolean {
@@ -158,7 +168,11 @@ const ANY_AGENCY: CaseAgency = {
 };
 
 /** Which agency the case is with, from its plain words. Read in the browser only. */
-export const agencyFor = (objective: string): CaseAgency => AGENCIES.find((a) => a.test.test(objective))?.agency ?? ANY_AGENCY;
+export const agencyFor = (objective: string): CaseAgency =>
+  AGENCIES.find((a) => a.test.test(objective))?.agency ?? (saysVA(objective) ? AGENCIES[0].agency : ANY_AGENCY);
+
+/** "VA" the agency, not "Fairfax, VA", and not when another agency's work is named. */
+const saysVA = (s: string) => /(?<!,\s*)\b(?:VA|V\.A)\b/i.test(s) && !/\b(?:passport|social security|ssa|ssdi|ssi|medicare|medicaid|fema)\b/i.test(s);
 
 // ── Offices, as the server returns them ─────────────────────────────────────
 
@@ -171,7 +185,7 @@ export type CaseOffice = {
   profileUrl: string;
   website: string | null;
   /** The office's own "Help with a Federal Agency" page, when its site links one. */
-  helpPage: { title: string; url: string } | null;
+  helpPage: { title: string; url: string; checkedAt: string } | null;
 };
 export type CaseOffices = {
   state: string;
@@ -182,6 +196,7 @@ export type CaseOffices = {
   houseMembers: { id: string; name: string; district: number | null }[];
   /** False when part of the official member list didn't load. */
   complete: boolean;
+  /** When the member list was read. */
   checkedAt: string;
 };
 
@@ -203,7 +218,7 @@ export function caseworkMap(input: { objective: string; offices: CaseOffices; wo
   });
   const help = (o: CaseOffice): EvidenceRecord =>
     o.helpPage
-      ? { title: `${o.name}: ${o.helpPage.title}`, source: "The office's own website", url: o.helpPage.url, date: offices.checkedAt, dateLabel: "Link checked" }
+      ? { title: `${o.name}: ${o.helpPage.title}`, source: "The office's own website", url: o.helpPage.url, date: o.helpPage.checkedAt, dateLabel: "Link checked" }
       : { title: `${o.name}: ${o.website ? "official website" : "official profile"}`, detail: "Look for “Help with a Federal Agency”", source: o.website ? "Listed on Congress.gov" : "Congress.gov", url: o.website ?? o.profileUrl, date: null, dateLabel: "Not read here" };
   const helpNode = (id: string, list: CaseOffice[], finder: EvidenceRecord): MapNode => {
     const linked = list.filter((o) => o.helpPage).length;
@@ -225,7 +240,7 @@ export function caseworkMap(input: { objective: string; offices: CaseOffices; wo
     ? n("A1", offices.house.name, ONE_SEAT.has(offices.state) ? "Represents all of it" : "The member you chose", "found", ONE_SEAT.has(offices.state) ? `${place} has one House seat, so this is the House office for everyone who lives there.` : "You chose this office. Confirm the address is in its district before you write.", [office(offices.house)])
     : !offices.complete || count === 0
       ? n("A1", "Your House office", offices.complete ? "Confirm on House.gov" : "Source unavailable", offices.complete ? "reference" : "unavailable", offices.complete ? `No current House member is listed for ${place}. The seat may be vacant.` : OUTAGE, [HOUSE_FINDER])
-      : n("A1", "Your House office", "Confirm your district", "reference", `${place} has ${count} House members on today's list. A ZIP code can cross district lines, so we don't guess. House.gov can tell you which is yours, then pick it above.`, [HOUSE_FINDER]);
+      : n("A1", "Your House office", "Confirm your district", "reference", `${place} has ${count} current House members. A ZIP code can cross district lines, so we don't guess. House.gov can tell you which is yours, then pick it above.`, [HOUSE_FINDER]);
 
   const house: Omit<MapRoute, "id"> = {
     name: "Your House office",

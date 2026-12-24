@@ -2253,7 +2253,7 @@ export default function StrategyBoardPage() {
   // Each person's work in each firm is kept apart, so an admin who switches
   // firms never sees the last one's objective.
   const { user } = useAuth();
-  const { data: role, isFetching: roleChanging } = useQuery<{ impersonatingClientId?: string; clientId?: string }>({ queryKey: ["/api/user/role"] });
+  const { data: role, isFetching: roleChanging, refetch: retryRole } = useQuery<{ impersonatingClientId?: string; clientId?: string }>({ queryKey: ["/api/user/role"] });
   const mapView = useMapView(`${user?.id ?? "?"}:${role?.impersonatingClientId ?? role?.clientId ?? "none"}`);
   const [pathfinderPrefill, setPathfinderPrefill] = useState<string | null>(null);
   const [billPrefill, setBillPrefill] = useState<string | null>(null);
@@ -2352,9 +2352,22 @@ export default function StrategyBoardPage() {
         onTool={(id) => setActiveView(id as ActiveView)}
         // Wait until we know which firm this is, or the first words typed
         // would be kept under the wrong one and seem to vanish.
-        header={roleChanging ? <div className="mt-4 h-[118px]" role="status" aria-label="Loading your workspace" /> : <ObjectiveForm view={mapView} />}
+        header={
+          roleChanging ? (
+            <div className="mt-4 h-[118px]" role="status" aria-label="Loading your workspace" />
+          ) : role ? (
+            <ObjectiveForm view={mapView} />
+          ) : (
+            <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-white/30 px-5 py-4 text-[14px] text-white" role="alert" data-testid="map-no-firm">
+              We couldn't load your workspace, so there's nowhere to keep an objective yet.
+              <Button variant="outline" className={ON_NAVY} onClick={() => void retryRole()} data-testid="button-retry-workspace">
+                Try again
+              </Button>
+            </div>
+          )
+        }
       >
-        {!roleChanging && (
+        {!roleChanging && role && (
           <MapResults
             view={mapView}
             boards={boards ?? []}

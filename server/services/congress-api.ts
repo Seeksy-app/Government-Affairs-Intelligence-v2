@@ -67,7 +67,7 @@ export class CongressAPI {
     this.apiKey = apiKey;
   }
 
-  private async fetch<T>(endpoint: string, params: Record<string, string | number> = {}): Promise<T> {
+  private async fetch<T>(endpoint: string, params: Record<string, string | number> = {}, signal?: AbortSignal): Promise<T> {
     const url = new URL(`${CONGRESS_API_BASE}${endpoint}`);
     url.searchParams.set("api_key", this.apiKey);
     url.searchParams.set("format", "json");
@@ -76,7 +76,7 @@ export class CongressAPI {
       url.searchParams.set(key, String(value));
     }
 
-    const response = await fetch(url.toString());
+    const response = await fetch(url.toString(), { signal });
     
     if (!response.ok) {
       throw new Error(`Congress API error: ${response.status} ${response.statusText}`);
@@ -429,9 +429,9 @@ export class CongressAPI {
   }
 
   // Get member details by bioguide ID
-  async getMemberDetails(bioguideId: string): Promise<SimpleMember | null> {
+  async getMemberDetails(bioguideId: string, signal?: AbortSignal): Promise<SimpleMember | null> {
     try {
-      const response = await this.fetch<MemberDetails>(`/member/${bioguideId}`);
+      const response = await this.fetch<MemberDetails>(`/member/${bioguideId}`, {}, signal);
       const m = response.member;
       const currentTerm = m.terms?.item?.[m.terms.item.length - 1];
       // Normalize chamber
@@ -475,15 +475,16 @@ export class CongressAPI {
   }
 
   /** The cached roster, and whether every page of it loaded. A partial one is retried after 5 minutes. */
-  async getRoster(): Promise<{ members: SimpleMember[]; complete: boolean }> {
+  async getRoster(): Promise<{ members: SimpleMember[]; complete: boolean; fetchedAt: number }> {
     if (memberRosterCache) {
       const ttl = memberRosterCache.complete ? MEMBER_ROSTER_TTL_MS : 5 * 60_000;
       if (Date.now() - memberRosterCache.fetchedAt < ttl) return memberRosterCache;
     }
     let complete = true;
     const members = await this.getCurrentMembers({ onError: () => (complete = false) });
-    if (members.length > 0) memberRosterCache = { members, complete, fetchedAt: Date.now() };
-    return { members, complete };
+    const roster = { members, complete, fetchedAt: Date.now() };
+    if (members.length > 0) memberRosterCache = roster;
+    return roster;
   }
 
   // Official portrait for a contact who is a current member of Congress.

@@ -23,6 +23,9 @@ export type StrategyMapState = {
   caseText: string | null;
   place: string | null;
   offices: CaseOffices | null;
+  /** The House member and kind of goal last asked for, so trying again repeats that and not an older one. */
+  memberId: string | null;
+  intent: MapIntent | null;
   pending: { what: "map" | "offices"; since: number } | null;
   /** Why there is no answer. `again` is false when trying again can't help. */
   problem: { text: string; again: boolean } | null;
@@ -38,6 +41,8 @@ const EMPTY: StrategyMapState = {
   caseText: null,
   place: null,
   offices: null,
+  memberId: null,
+  intent: null,
   pending: null,
   problem: null,
   arrived: 0,
@@ -111,7 +116,7 @@ export function useStrategyMap(key: string) {
   const mapObjective = useCallback(
     (objective: string, intent?: MapIntent) => {
       const { scope } = read(key);
-      patch(key, { caseText: null, offices: null, place: null });
+      patch(key, { caseText: null, offices: null, place: null, memberId: null, intent: intent ?? null });
       void run<StrategyMap>(
         key,
         "map",
@@ -125,7 +130,7 @@ export function useStrategyMap(key: string) {
   /** Sends the state, and a chosen House member's public ID. Nothing else. */
   const findOffices = useCallback(
     (place: string, memberId: string | null, workspaceName: string) => {
-      patch(key, { place });
+      patch(key, { place, memberId });
       void run<CaseOffices>(
         key,
         "offices",

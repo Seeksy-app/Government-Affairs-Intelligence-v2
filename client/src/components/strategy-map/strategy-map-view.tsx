@@ -250,7 +250,7 @@ function RouteCards({ map, active, onSelect }: { map: StrategyMap; active: Route
 
 export function MapResults({ view, boards, onOpenBoard }: { view: View; boards: { id: string; name: string }[]; onOpenBoard: (id: string) => void }) {
   const { state, set, setup, workspace, results, input, run, useText, findOffices, stop } = view;
-  const { objective, scope, map, selected, caseText, place, offices, pending, problem } = state;
+  const { objective, scope, map, selected, caseText, place, offices, intent, pending, problem } = state;
   const [saving, setSaving] = useState<{ map: StrategyMap; routeId: RouteId } | null>(null);
   const rail = useRef<HTMLDivElement>(null);
   const casework = map?.intent === "casework";
@@ -263,7 +263,7 @@ export function MapResults({ view, boards, onOpenBoard }: { view: View; boards: 
       if (el && el.getBoundingClientRect().top > window.innerHeight - 160) el.scrollIntoView({ block: "start", behavior: "smooth" });
     });
   };
-  const retry = () => (caseText ? place && findOffices(place, offices?.house?.id ?? null, workspace) : run(objective));
+  const retry = () => (caseText ? place && findOffices(place, state.memberId, workspace) : run(objective, intent ?? undefined));
 
   const outdated = !!map && !pending && (objective.trim() !== map.objective || (!casework && (scope === OWN ? null : scope) !== map.workspace.firmClientId));
   const savingRoute = saving?.map.routes.find((r) => r.id === saving.routeId);
