@@ -390,7 +390,7 @@ export async function buildStrategyMap(input: {
         target ? (ownMatches.length ? "Issue is on record" : "Part of the issue is on record") : "Offices with a record",
         "found",
         target
-          ? `${memberName(target)} has sponsored ${ownMatches.length ? "a matching bill" : `bills whose titles cover part of ${about}, but none that covers all of it`}. Which staff member covers the issue isn't confirmed: ask the office.`
+          ? `${memberName(target)} has sponsored ${ownMatches.length ? "a matching bill" : `bills whose titles cover part of ${about}. ${billsComplete && ownBills.ok ? "We found none that covers all of it" : "A source didn't fully answer, so there may be one that covers all of it"}`}. Which staff member covers the issue isn't confirmed: ask the office.`
           : loose
             ? `These current members sponsored bills whose titles cover part of ${about}. Which staff member covers the issue isn't confirmed: ask the office.`
             : "These current members sponsored a matching bill. Which staff member covers the issue isn't confirmed: ask the office.",
