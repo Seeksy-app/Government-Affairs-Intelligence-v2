@@ -43,6 +43,10 @@ const PROVIDER_LABELS: Record<string, string> = {
 
 const INPUT_MAX_PX = 280;
 
+// Radix lays scroll content out as a table, which grows to fit its longest line
+// and gets cut off at the panel's edge. As a block it keeps the panel's width.
+const CHAT_SCROLL = "flex-1 [&>[data-radix-scroll-area-viewport]>div]:!block";
+
 /** Grow the box with what's typed, up to INPUT_MAX_PX; then it scrolls. */
 function fitHeight(el: HTMLTextAreaElement | null) {
   if (!el) return;
@@ -242,7 +246,7 @@ export function GlobalAIChat() {
           
           <div className="flex-1 flex flex-col min-h-0 px-6">
             {chatMessages.length === 0 ? (
-              <ScrollArea className="flex-1">
+              <ScrollArea className={CHAT_SCROLL}>
                 <div className="space-y-6 pb-4">
                   <p className="text-sm text-muted-foreground leading-relaxed">
                     Ask questions about your research or get help with political intelligence analysis. Sources are provided with every response.
@@ -292,7 +296,7 @@ export function GlobalAIChat() {
                 </div>
               </ScrollArea>
             ) : (
-              <ScrollArea className="flex-1">
+              <ScrollArea className={CHAT_SCROLL}>
                 <div className="space-y-4 pb-4">
                   {chatMessages.map((msg, i) => (
                     <div

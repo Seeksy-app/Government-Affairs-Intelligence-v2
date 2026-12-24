@@ -1,5 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
-import { forecastIcon, shortDay, type DcOutlook, type WeatherWatchData } from "@/components/today/weather-watch";
+import { forecastIcon, shortDay, useWeatherWatch, type DcOutlook } from "@/components/today/weather-watch";
 import { Panel, PanelHead } from "@/components/workspace";
 
 // Washington, D.C. at a glance for Today: today's forecast and OPM's federal
@@ -7,11 +6,7 @@ import { Panel, PanelHead } from "@/components/workspace";
 // Shares its data with the Weather watch card (same query). AccuWeather
 // requires the linked credit wherever its data appears.
 function useDcOutlook() {
-  const { data, isLoading } = useQuery<WeatherWatchData>({
-    queryKey: ["/api/weather-watch"],
-    staleTime: 10 * 60 * 1000,
-    refetchInterval: 20 * 60 * 1000,
-  });
+  const { data, isLoading } = useWeatherWatch();
   return { dc: data?.dc ?? null, isLoading };
 }
 
