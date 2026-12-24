@@ -67,17 +67,20 @@ export function PanelHead({
   description,
   action,
   size = "sm",
+  headingId,
 }: {
   title: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
   /** "lg" for the main column, "sm" for the rail. */
   size?: "sm" | "lg";
+  /** Lets a link elsewhere on the page move focus to this heading. */
+  headingId?: string;
 }) {
   return (
     <div className={cn("flex items-center justify-between gap-3 border-b py-[15px]", size === "lg" ? "px-[19px]" : "px-[17px]")}>
       <div className="min-w-0">
-        <h2 className={cn("font-bold leading-tight", size === "lg" ? "text-[18px] tracking-[-0.3px]" : "text-[16px] tracking-[-0.2px]")}>
+        <h2 id={headingId} tabIndex={headingId ? -1 : undefined} className={cn("font-bold leading-tight", size === "lg" ? "text-[18px] tracking-[-0.3px]" : "text-[16px] tracking-[-0.2px]")}>
           {title}
         </h2>
         {description && <p className="mt-1 text-[12px] text-muted-foreground">{description}</p>}
