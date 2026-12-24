@@ -67,7 +67,7 @@ export function useMapView(key: string) {
   };
 
   const useText = (text: string) => {
-    set({ objective: text, problem: null });
+    set({ objective: text, intent: null, problem: null });
     setBlocked(null);
     input.current?.scrollIntoView({ block: "center", behavior: "smooth" });
     input.current?.focus({ preventScroll: true });
@@ -138,7 +138,8 @@ export function ObjectiveForm({ view }: { view: View }) {
           value={objective}
           maxLength={OBJECTIVE_MAX}
           onChange={(e) => {
-            set({ objective: e.target.value });
+            // New words, so the kind of goal picked for the old ones no longer applies.
+            set({ objective: e.target.value, intent: null });
             setBlocked(null);
           }}
           onKeyDown={(e) => {
