@@ -8407,6 +8407,40 @@ Keep the response practical, actionable, and under 500 words.`;
     }
   });
 
+  // Strategy Map: routes toward an objective, from official records and the
+  // firm's own contacts. Reads only; saving a route goes through the board's
+  // own card route below. The objective is not logged or stored here.
+  app.post("/api/strategy/map", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = await getClientId(req);
+      if (!clientId) return res.status(403).json({ message: "Your account isn't linked to a firm yet." });
+      const { INTENT_LABELS, OBJECTIVE_MAX, OBJECTIVE_MIN, screenObjective } = await import("@shared/strategy-map");
+      const parsed = z
+        .object({
+          objective: z.string().trim().min(OBJECTIVE_MIN).max(OBJECTIVE_MAX),
+          intent: z.enum(Object.keys(INTENT_LABELS) as [keyof typeof INTENT_LABELS]).optional(),
+          firmClientId: z.string().max(64).nullish(),
+        })
+        .safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: `Describe your objective in ${OBJECTIVE_MIN} to ${OBJECTIVE_MAX} characters.` });
+      const blocked = screenObjective(parsed.data.objective);
+      if (blocked) return res.status(422).json({ message: blocked });
+
+      const { buildStrategyMap, StrategyMapError } = await import("./services/strategy-map-service");
+      try {
+        const map = await buildStrategyMap({ clientId, ...parsed.data });
+        res.setHeader("Cache-Control", "no-store");
+        res.json(map);
+      } catch (e) {
+        if (e instanceof StrategyMapError) return res.status(e.status).json({ message: e.message });
+        throw e;
+      }
+    } catch (error: any) {
+      console.error("[strategy-map] failed:", error?.message);
+      res.status(500).json({ message: "We couldn't map that just now. Try again in a moment." });
+    }
+  });
+
   // Network path finder
   app.post("/api/strategy/find-path", isAuthenticated, async (req, res) => {
     try {

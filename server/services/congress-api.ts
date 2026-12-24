@@ -192,8 +192,15 @@ export class CongressAPI {
     }>(`/bill/${congress}/${billType}/${billNumber}/committees`);
   }
 
-  async searchByKeyword(keyword: string, congress = 119, limit = 50): Promise<CongressBill[]> {
-    console.log(`[Congress API] Searching for keyword: "${keyword}", congress: ${congress}`);
+  /** `onSourceError` tells the caller a source failed, so "no results" isn't mistaken for "nothing exists". */
+  async searchByKeyword(
+    keyword: string,
+    congress = 119,
+    limit = 50,
+    onSourceError?: (source: "Congress.gov" | "GovInfo") => void,
+  ): Promise<CongressBill[]> {
+    // The words are the firm's own research topic, so they stay out of the logs.
+    console.log(`[Congress API] Keyword search, congress: ${congress}`);
     
     // Check if the search looks like a bill number (e.g., "H.R. 3854", "HR3854", "S. 123", "S123", "SB3726", "HB1234")
     const billNumberMatch = keyword.match(/^(H\.?R\.?|S\.?B?|H\.?B\.?|H\.?J\.?RES\.?|S\.?J\.?RES\.?|H\.?CON\.?RES\.?|S\.?CON\.?RES\.?|H\.?RES\.?|S\.?RES\.?)\s*(\d+)$/i);
@@ -268,9 +275,13 @@ export class CongressAPI {
               `${bill.type}.${bill.number}`.toLowerCase().includes(searchLower.replace(/\s+/g, "").replace(/\./g, "")),
           ),
         )
-        .catch(() => [] as CongressBill[]),
+        .catch(() => {
+          onSourceError?.("Congress.gov");
+          return [] as CongressBill[];
+        }),
       this.govInfoBillRefs(keyword, congress, Math.min(limit, 12)).catch((e) => {
         console.warn(`[Congress API] GovInfo search failed: ${e?.message || e}`);
+        onSourceError?.("GovInfo");
         return [] as { type: string; number: number }[];
       }),
     ]);
@@ -282,7 +293,10 @@ export class CongressAPI {
       missing.map((r) =>
         this.getBillDetails(congress, r.type, r.number)
           .then((d) => (d?.bill ? (d.bill as CongressBill) : null))
-          .catch(() => null),
+          .catch(() => {
+            onSourceError?.("Congress.gov");
+            return null;
+          }),
       ),
     );
     // GovInfo's relevance order first (title matches lead), then any recent
