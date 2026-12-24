@@ -216,12 +216,17 @@ export async function buildStrategyMap(input: {
   const search = bill ?? topic.join(" ");
 
   const sourceErrors = new Set<string>();
+  // Every search sent out, so the page can say exactly what left the app.
+  const asked = new Set<string>([search]);
   const [bills, meetings, releases, official, ownBills] = await Promise.all([
     load(
       "bills",
       (async () => {
         if (!api) throw new Error("no key");
-        const ask = (words: string) => api.searchByKeyword(words, congress, 12, (s) => sourceErrors.add(s));
+        const ask = (words: string) => {
+          asked.add(words);
+          return api.searchByKeyword(words, congress, 12, (s) => sourceErrors.add(s));
+        };
         let list = await ask(search);
         // "permitting reform": every other bill is a "reform", so look again for the subject alone.
         const subject = strongWords(topic).join(" ");
@@ -269,7 +274,7 @@ export async function buildStrategyMap(input: {
   const words = topic.length ? topic : readTopic(matchedBills[0]?.title ?? "");
   // A partly failed search can show what it found, but not that nothing exists.
   const billsComplete = bills.ok && sourceErrors.size === 0;
-  const searched = `Official sources were searched only for "${search}".`;
+  const searched = `Official sources were searched only for ${Array.from(asked).map((q) => `"${q}"`).join(" and ")}.`;
 
   const topicLabel = [bill?.replace(/^([A-Z]+)(\d+)$/, "$1 $2"), topic.join(" ")].filter(Boolean).join(" · ");
   const about = words.length ? `"${words.join(" ")}"` : topicLabel;
