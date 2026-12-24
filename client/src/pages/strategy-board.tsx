@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useCallback, useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -34,10 +34,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { LucideIcon } from "lucide-react";
-import { Link } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { openAIChat } from "@/components/global-ai-chat";
 import { AssistantMarkdown } from "@/components/ai-message-renderer";
 import { SELECTED_BOARD_KEY, onShowBoard, useBoardCards, useBoards } from "@/lib/strategy";
+import { EMPTY_MAP_STATE, StrategyMapView } from "@/components/strategy-map/strategy-map-view";
 import { friendlyError } from "@/lib/api-errors";
 import { trackedBillLabel, trackedBillUrl } from "@shared/bill-label";
 import type { ReactNode } from "react";
@@ -65,7 +66,21 @@ function EmptyState({
   );
 }
 
-type ActiveView = "access" | "kanban" | "bill-influence" | "pathfinder" | "power-grid";
+type ActiveView = "map" | "access" | "kanban" | "bill-influence" | "pathfinder" | "power-grid";
+
+// /strategy opens the Map; /strategy?view=pipeline (or another tool) links straight to it.
+const VIEW_PARAM: Record<ActiveView, string> = {
+  map: "map",
+  kanban: "pipeline",
+  pathfinder: "path-finder",
+  "bill-influence": "bill-influence",
+  access: "access-map",
+  "power-grid": "power-grid",
+};
+const viewFrom = (search: string): ActiveView => {
+  const param = new URLSearchParams(search).get("view");
+  return (Object.keys(VIEW_PARAM) as ActiveView[]).find((v) => VIEW_PARAM[v] === param) ?? "map";
+};
 
 const INFLUENCE_TIERS: Record<string, { score: number; label: string; color: string; pillClass: string }> = {
   "Chief of Staff": { score: 95, label: "Critical", color: "default", pillClass: "bg-[#14253D] text-white dark:bg-white/15" },
@@ -2226,9 +2241,17 @@ function PowerGridDashboard({ onMapPath }: { onMapPath: (target: string) => void
 }
 
 export default function StrategyBoardPage() {
-  // Pipeline is home: the strategy is the primary object, the other tools
-  // serve it. Reference tools are lookups, not steps in a sequence.
-  const [activeView, setActiveView] = useState<ActiveView>("kanban");
+  // The Map is home: start from an objective, compare routes, and save the one
+  // you choose to the Pipeline. The address holds the view, never the objective.
+  const [, navigate] = useLocation();
+  const activeView = viewFrom(useSearch());
+  const setActiveView = useCallback(
+    (view: ActiveView) => {
+      if (viewFrom(window.location.search) !== view) navigate(view === "map" ? "/strategy" : `/strategy?view=${VIEW_PARAM[view]}`);
+    },
+    [navigate],
+  );
+  const [mapState, setMapState] = useState(EMPTY_MAP_STATE);
   const [pathfinderPrefill, setPathfinderPrefill] = useState<string | null>(null);
   const [billPrefill, setBillPrefill] = useState<string | null>(null);
   // Remember the selection across visits — boards persist server-side, but a
@@ -2256,7 +2279,7 @@ export default function StrategyBoardPage() {
         setSelectedBoardId(boardId);
         setActiveView("kanban");
       }),
-    [],
+    [setActiveView],
   );
 
   // "New board" sits in the page header, so it works from every tool.
@@ -2283,6 +2306,7 @@ export default function StrategyBoardPage() {
   };
 
   const tools: { id: ActiveView; label: string; desc: string }[] = [
+    { id: "map", label: "Map", desc: "Start with an objective and compare the routes to it." },
     { id: "kanban", label: "Pipeline", desc: "Your strategies: the offices you're working on, from first research to a meeting." },
     { id: "pathfinder", label: "Path Finder", desc: "The route to a person or office: warm introductions, the right staff, and a step-by-step plan." },
     { id: "bill-influence", label: "Bill Influence", desc: "Who's behind a bill: the sponsor, their senior staff, and the people your firm has linked to it." },
@@ -2308,6 +2332,56 @@ export default function StrategyBoardPage() {
           : []),
       ]
     : [];
+
+  if (activeView === "map") {
+    const link = "rounded px-1 py-0.5 text-primary hover:underline aria-[current]:text-foreground aria-[current]:no-underline";
+    return (
+      <WorkspacePage>
+        <PageTitle
+          testId="text-strategy-page-title"
+          eyebrow="Strategy workspace"
+          title="What do you need to accomplish?"
+          description="Start with the outcome. We'll look for the people, information and possible paths."
+          action={
+            <Button variant="outline" className="text-[13px]" onClick={() => setActiveView("kanban")} data-testid="button-saved-strategies">
+              Saved strategies
+            </Button>
+          }
+        />
+        <StrategyMapView
+          state={mapState}
+          setState={setMapState}
+          switcher={
+            <div className="flex flex-wrap items-center gap-x-2 text-[13px] font-semibold" role="group" aria-label="Strategy tools">
+              <button type="button" className={link} aria-current="page" data-testid="button-view-map">
+                Map view
+              </button>
+              <span className="text-border" aria-hidden>|</span>
+              <button type="button" className={link} onClick={() => setActiveView("kanban")} data-testid="button-view-kanban">
+                Engagement pipeline
+              </button>
+              <span className="text-border" aria-hidden>|</span>
+              <DropdownMenu>
+                <DropdownMenuTrigger className={link} data-testid="button-more-tools">
+                  More tools
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-72">
+                  {tools
+                    .filter((t) => t.id !== "map" && t.id !== "kanban")
+                    .map((t) => (
+                      <DropdownMenuItem key={t.id} onClick={() => setActiveView(t.id)} className="block" data-testid={`menu-view-${t.id}`}>
+                        <span className="block font-semibold">{t.label}</span>
+                        <span className="block text-xs text-muted-foreground">{t.desc}</span>
+                      </DropdownMenuItem>
+                    ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          }
+        />
+      </WorkspacePage>
+    );
+  }
 
   return (
     <WorkspacePage>

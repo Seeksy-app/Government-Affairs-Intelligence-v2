@@ -58,7 +58,7 @@ export function AddToStrategy({
           className="h-7 px-2 text-primary"
           onClick={() => {
             showBoard(added.boardId);
-            setLocation("/strategy");
+            setLocation("/strategy?view=pipeline");
             onView();
           }}
           data-testid="button-view-strategy"

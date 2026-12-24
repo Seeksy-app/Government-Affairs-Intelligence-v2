@@ -99,6 +99,18 @@ Working end-to-end:
   in Identify. The model itself never writes. On /strategy the chat sends the
   current board and its targets as `context` (lib/strategy.ts). Path Finder's
   numbered steps are a separate Perplexity call, on screen only until added.
+- **Strategy Map** (`/strategy`, the default view; other tools at
+  `/strategy?view=pipeline|path-finder|bill-influence|access-map|power-grid`):
+  objective → three routes with evidence → "Save route to pipeline", which
+  writes one `plan` card only after a confirm dialog. `POST /api/strategy/map`
+  → server/services/strategy-map-service.ts: rules only, **no model call**.
+  Reads bills (Congress.gov + GovInfo), committee meetings, stored agency
+  releases and the firm's own contacts; a failed source shows "unavailable",
+  never "nothing found". `screenObjective` (shared/strategy-map.ts) refuses
+  CUI/classified/operational text in the browser and again on the server; only
+  topic words go to outside sources. **LegiStorm data is not used here**:
+  `STAFF_HISTORY` stays off until retention and redisplay rights are confirmed,
+  and then needs a snapshot date and an official current-role check.
 - **Decision Briefs** (/briefs): paste URLs → Parallel extract → Claude brief
   → magic-link public share. Exercised and working.
 - **"Should I be worried?"** (ask box on dashboard + /briefs; "Should I be
