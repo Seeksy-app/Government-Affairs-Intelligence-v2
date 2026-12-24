@@ -342,9 +342,11 @@ export async function buildStrategyMap(input: {
       officePages,
     );
 
-  /** Only a bill number was given and the bill wasn't read, so there is no title to match on. */
+  /** Only a bill number was given, and there is no usable title to match on. */
   const noTitle = (id: string, title: string): MapNode =>
-    billsComplete
+    matchedBills.length > 0
+      ? node(id, title, "Not checked", "missing", `The title of ${topicLabel} is too general to match on. Add the subject to check this too.`)
+      : billsComplete
       ? node(id, title, "None found", "missing", `We couldn't find ${topicLabel}, so there was no title to match. Check the number, or add the subject.`)
       : node(id, title, "Not checked", "unavailable", `We couldn't read ${topicLabel} just now, so there was no title to match. Add the subject, or try again in a few minutes.`);
 
