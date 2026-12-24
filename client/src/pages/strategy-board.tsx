@@ -23,7 +23,7 @@ import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { getAvatarUrl } from "@/lib/avatar-utils";
 import type { StrategyBoard, StrategyCard, LegistormStaffer } from "@shared/schema";
 import { SectionHeader } from "@/components/page-header";
-import { PageTitle, Panel, PanelHead, StatusStrip, WorkspacePage } from "@/components/workspace";
+import { Panel, PanelHead } from "@/components/workspace";
 import { EmptyState as EmptyState3D } from "@/components/empty-state";
 import {
   DropdownMenu,
@@ -38,7 +38,10 @@ import { Link, useLocation, useSearch } from "wouter";
 import { openAIChat } from "@/components/global-ai-chat";
 import { AssistantMarkdown } from "@/components/ai-message-renderer";
 import { SELECTED_BOARD_KEY, onShowBoard, useBoardCards, useBoards } from "@/lib/strategy";
-import { EMPTY_MAP_STATE, StrategyMapView } from "@/components/strategy-map/strategy-map-view";
+import { ON_NAVY, StrategyFrame } from "@/components/strategy-map/strategy-frame";
+import { MapResults, ObjectiveForm, useMapView } from "@/components/strategy-map/strategy-map-view";
+import { mapKey } from "@/components/strategy-map/map-store";
+import { useAuth } from "@/hooks/use-auth";
 import { friendlyError } from "@/lib/api-errors";
 import { trackedBillLabel, trackedBillUrl } from "@shared/bill-label";
 import type { ReactNode } from "react";
@@ -134,9 +137,6 @@ function LoadError({ what, onRetry }: { what: string; onRetry: () => void }) {
     </div>
   );
 }
-
-const TOOL_TAB =
-  "-mb-px shrink-0 whitespace-nowrap border-b-[3px] border-transparent px-0.5 pb-[11px] pt-2.5 text-[14px] font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:!-outline-offset-2 aria-pressed:border-primary aria-pressed:text-primary";
 
 // Named saves for Strategy Board tools. Saves the view's *parameters* (not a
 // snapshot) — loading one re-runs against live data.
@@ -491,7 +491,7 @@ const OUTREACH_STAGES = ["Outreach", "In Progress"];
 
 /** Five equal lanes; narrower screens scroll them inside the panel. */
 const LANES = "grid grid-cols-[repeat(5,minmax(145px,1fr))] gap-3 overflow-x-auto p-3 max-[760px]:grid-cols-[repeat(5,180px)]";
-const LANE = "flex min-w-0 flex-col rounded-md border border-t-[3px] bg-[#edf1f5] p-2 dark:bg-muted/40";
+const LANE = "flex min-w-0 flex-col rounded-md border border-t-[3px] bg-[#f0ece4] p-2 dark:bg-muted/40";
 
 /** Notes on one line for a card's preview, without markdown marks. */
 const plainNotes = (notes: string) =>
@@ -2251,7 +2251,13 @@ export default function StrategyBoardPage() {
     },
     [navigate],
   );
-  const [mapState, setMapState] = useState(EMPTY_MAP_STATE);
+  // Each person's work in each firm is kept apart, so an admin who switches
+  // firms never sees the last one's objective.
+  const { user } = useAuth();
+  const { data: lastRole, isFetching: roleChanging, isError: roleFailed, refetch: retryRole } = useQuery<{ impersonatingClientId?: string; clientId?: string }>({ queryKey: ["/api/user/role"] });
+  // A failed check keeps the last answer, which may be the firm just left.
+  const role = roleFailed ? undefined : lastRole;
+  const mapView = useMapView(mapKey(user?.id, role?.impersonatingClientId ?? role?.clientId));
   const [pathfinderPrefill, setPathfinderPrefill] = useState<string | null>(null);
   const [billPrefill, setBillPrefill] = useState<string | null>(null);
   // Remember the selection across visits — boards persist server-side, but a
@@ -2334,116 +2340,90 @@ export default function StrategyBoardPage() {
     : [];
 
   if (activeView === "map") {
-    const link = "rounded px-1 py-0.5 text-primary hover:underline aria-[current]:text-foreground aria-[current]:no-underline";
     return (
-      <WorkspacePage>
-        <PageTitle
-          testId="text-strategy-page-title"
-          eyebrow="Strategy workspace"
-          title="What do you need to accomplish?"
-          description="Start with the outcome. We'll look for the people, information and possible paths."
-          action={
-            <Button variant="outline" className="text-[13px]" onClick={() => setActiveView("kanban")} data-testid="button-saved-strategies">
-              Saved strategies
-            </Button>
-          }
-        />
-        <StrategyMapView
-          state={mapState}
-          setState={setMapState}
-          switcher={
-            <div className="flex flex-wrap items-center gap-x-2 text-[13px] font-semibold" role="group" aria-label="Strategy tools">
-              <button type="button" className={link} aria-current="page" data-testid="button-view-map">
-                Map view
-              </button>
-              <span className="text-border" aria-hidden>|</span>
-              <button type="button" className={link} onClick={() => setActiveView("kanban")} data-testid="button-view-kanban">
-                Engagement pipeline
-              </button>
-              <span className="text-border" aria-hidden>|</span>
-              <DropdownMenu>
-                <DropdownMenuTrigger className={link} data-testid="button-more-tools">
-                  More tools
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-72">
-                  {tools
-                    .filter((t) => t.id !== "map" && t.id !== "kanban")
-                    .map((t) => (
-                      <DropdownMenuItem key={t.id} onClick={() => setActiveView(t.id)} className="block" data-testid={`menu-view-${t.id}`}>
-                        <span className="block font-semibold">{t.label}</span>
-                        <span className="block text-xs text-muted-foreground">{t.desc}</span>
-                      </DropdownMenuItem>
-                    ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
+      <StrategyFrame
+        eyebrow="Strategy workspace"
+        title="What do you need to accomplish?"
+        description="Start with the outcome. We'll look for the people, information and possible paths."
+        action={
+          <Button variant="outline" className={ON_NAVY} onClick={() => setActiveView("kanban")} data-testid="button-saved-strategies">
+            Saved strategies
+          </Button>
+        }
+        tools={tools}
+        active="map"
+        onTool={(id) => setActiveView(id as ActiveView)}
+        // Wait until we know which firm this is, or the first words typed
+        // would be kept under the wrong one and seem to vanish.
+        header={
+          roleChanging ? (
+            <div className="mt-4 h-[118px]" role="status" aria-label="Loading your workspace" />
+          ) : role ? (
+            <ObjectiveForm view={mapView} />
+          ) : (
+            <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-white/30 px-5 py-4 text-[14px] text-white" role="alert" data-testid="map-no-firm">
+              We couldn't load your workspace, so there's nowhere to keep an objective yet.
+              <Button variant="outline" className={ON_NAVY} onClick={() => void retryRole()} data-testid="button-retry-workspace">
+                Try again
+              </Button>
             </div>
-          }
-        />
-      </WorkspacePage>
+          )
+        }
+      >
+        {!roleChanging && role && (
+          <MapResults
+            view={mapView}
+            boards={boards ?? []}
+            onOpenBoard={(id) => {
+              setSelectedBoardId(id);
+              setActiveView("kanban");
+            }}
+          />
+        )}
+      </StrategyFrame>
     );
   }
 
   return (
-    <WorkspacePage>
-      <StatusStrip
-        status={
-          counts.length > 0 && (
-            <p>
-              {counts.map((c, i) => (
-                <span key={c.id}>
-                  {i > 0 && " · "}
-                  <span data-testid={c.id}>{c.text}</span>
-                </span>
-              ))}
-            </p>
-          )
-        }
-      >
-        Reach · Relationship intelligence
-      </StatusStrip>
-
-      <PageTitle
-        testId="text-strategy-page-title"
-        eyebrow="From research to relationships"
-        title="Strategy Board"
-        description="Find the right offices. Build relationships. Track every engagement."
-        action={
-          <Button
-            className="text-[13px]"
-            onClick={() => {
-              setActiveView("kanban");
-              setShowNewBoard(true);
-            }}
-            data-testid="button-new-board"
-          >
-            <Plus /> New board
-          </Button>
-        }
-      />
-
-      <div className="mb-5">
-        <div className="flex gap-5 overflow-x-auto overflow-y-hidden border-b" role="group" aria-label="Strategy tools">
-          {tools.map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              onClick={() => setActiveView(v.id)}
-              className={TOOL_TAB}
-              aria-pressed={activeView === v.id}
-              title={v.desc}
-              data-testid={`button-view-${v.id}`}
-            >
-              {v.label}
-            </button>
-          ))}
-        </div>
-        {/* The Pipeline speaks for itself; the other tools say what they're for. */}
-        {activeView !== "kanban" && (
-          <p className="mt-3 text-[14px] text-muted-foreground" data-testid="text-tool-desc">
-            {tools.find((t) => t.id === activeView)?.desc}
+    <StrategyFrame
+      eyebrow="From research to relationships"
+      title="Strategy Board"
+      description="Find the right offices. Build relationships. Track every engagement."
+      action={
+        <Button
+          variant="outline"
+          className={ON_NAVY}
+          onClick={() => {
+            setActiveView("kanban");
+            setShowNewBoard(true);
+          }}
+          data-testid="button-new-board"
+        >
+          <Plus /> New board
+        </Button>
+      }
+      tools={tools}
+      active={activeView}
+      onTool={(id) => setActiveView(id as ActiveView)}
+      header={
+        counts.length > 0 && (
+          <p className="mt-2 text-[13px] font-medium text-white">
+            {counts.map((c, i) => (
+              <span key={c.id}>
+                {i > 0 && " · "}
+                <span data-testid={c.id}>{c.text}</span>
+              </span>
+            ))}
           </p>
-        )}
-      </div>
+        )
+      }
+    >
+      {/* The Pipeline speaks for itself; the other tools say what they're for. */}
+      {activeView !== "kanban" && (
+        <p className="mb-5 text-[14px] text-muted-foreground" data-testid="text-tool-desc">
+          {tools.find((t) => t.id === activeView)?.desc}
+        </p>
+      )}
 
       {activeView === "access" && <AccessMappingBoard />}
       {activeView === "kanban" && (
@@ -2460,6 +2440,6 @@ export default function StrategyBoardPage() {
         <NetworkPathFinder prefill={pathfinderPrefill} onLookUpBill={goToBill} onOpenPipeline={() => setActiveView("kanban")} />
       )}
       {activeView === "power-grid" && <PowerGridDashboard onMapPath={goToPathFinder} />}
-    </WorkspacePage>
+    </StrategyFrame>
   );
 }

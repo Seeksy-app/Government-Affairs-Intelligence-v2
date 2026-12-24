@@ -73,11 +73,17 @@ the live guide wins — re-vendor it here.
   - **Work pages** use `variant="band"`: a compact Capitol Navy band like
     Today's, with its 3D icon (`icon=`) at the right. Should I be worried?,
     News, Press, Markets, Cards, Bills, Staff Directory, Contacts, Members
-    of Congress, Power Search, Strategy, Hearings.
+    of Congress, Power Search, Hearings.
   - **Reference and account pages** use the default look: title on the
     canvas, 3D icon on a raised white tile. Sources, Help, Research
     Projects, Client Portals, Bill Mapping; Settings and Security have no
     icon. Detail pages (an answer, a staffer) don't take an icon either.
+  - **Strategy** has its own frame (Dec 2026,
+    `components/strategy-map/strategy-frame.tsx`): a navy header that holds
+    the objective and one row of tool tabs, on a warm white canvas
+    (`.ga-strategy`), with Georgia (`.ga-serif`) for its few large headings
+    only. Routes are teal A, blue B and rust C, each always shown with its
+    letter and its own line style, never by color alone.
   - Today's greeting band stays the tallest and the only one with the
     greeting and weather. No serif, no gradient text.
 - **Section headers and empty states:** `<SectionHeader>` (bold label,

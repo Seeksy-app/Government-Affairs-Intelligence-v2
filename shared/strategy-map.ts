@@ -50,7 +50,8 @@ export type MapRoute = {
 
 export type StrategyMap = {
   objective: string;
-  intent: MapIntent;
+  /** "casework" is built in the browser (shared/casework.ts) and never saved. */
+  intent: MapIntent | "casework";
   topic: string;
   workspace: { name: string; firmClientId: string | null };
   start: MapNode;
@@ -103,7 +104,10 @@ const OPERATIONAL: RegExp[] = [
 const UNRELEASED =
   /\b(?:embargoed|pre-?decisional|deliberative\s+draft|unreleased|not\s+yet\s+(?:been\s+)?(?:released|public|cleared|approved\s+for\s+release)|not\s+cleared\s+for\s+(?:public\s+)?release|draft\s+(?:press\s+|news\s+)?release)\b/i;
 
-const PERSONAL_ID = /\b\d{3}-\d{2}-\d{4}\b|\bDoD\s?ID\b/i;
+// Social Security, DoD ID, VA file, USCIS receipt and "claim no. 123456" styles.
+// Public references stay allowed: "EPA docket no. 2026-1234", "SEC File No. S7-12-22".
+const PERSONAL_ID =
+  /\b\d{3}-\d{2}-\d{4}\b|(?<![\d.-])\d{9}(?![\d-])|\bDoD\s?ID\b|\bc-?\d{7,9}\b|\b[a-z]{3}\d{10}\b|\b(?:claim|case|(?<!\b(?:sec|public|comment|rulemaking|regulatory)\s)file|(?:my|his|her|their|[a-z]+['’]s|appeals?|court|board|bva|personal|private|individual|claims?|case|hearing|disability|benefits?)\s+docket|receipt|appeal|alien|policy|account)\s*(?:numbers?|nos?\.?|id|#)\s*(?:is|:)?\s*[a-z]{0,4}-?\d[\d-]{3,}/i;
 
 /** Why this text must not be sent or stored, or null when it may be. Never quotes the text. */
 export function screenObjective(raw: string): string | null {
@@ -113,7 +117,7 @@ export function screenObjective(raw: string): string | null {
   if (MARKINGS.some((re) => re.test(text))) return `This reads like it carries a classified or CUI marking. ${tail}`;
   if (OPERATIONAL.some((re) => re.test(text))) return `This reads like it includes operational details. ${tail}`;
   if (UNRELEASED.test(text)) return `This reads like material that hasn't been released yet. ${tail}`;
-  if (PERSONAL_ID.test(text)) return `This includes what looks like a personal ID number. ${tail}`;
+  if (PERSONAL_ID.test(text)) return `This includes what looks like a personal ID or claim number. ${tail}`;
   return null;
 }
 

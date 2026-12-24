@@ -111,6 +111,22 @@ Working end-to-end:
   topic words go to outside sources. **LegiStorm data is not used here**:
   `STAFF_HISTORY` stays off until retention and redisplay rights are confirmed,
   and then needs a snapshot date and an official current-role check.
+  The objective, answer, slow requests and errors live in
+  `components/strategy-map/map-store.ts` (memory only, one entry per person +
+  firm), **not in the page**: page state is wiped whenever the route changes. A
+  full reload still clears it. The example map opens only on request.
+- **Casework** (same page; `shared/casework.ts`): an objective about one
+  person's own case ("help me with a veterans' disability claim") is caught in
+  the browser before any lookup. Its words are never sent or savable; the
+  server also refuses them (422). The page asks for a state or ZIP (the ZIP
+  becomes a state in the browser), then `POST /api/strategy/casework-offices`
+  `{state, memberId?}` → `server/services/casework-offices.ts`: current members
+  from Congress.gov plus the "Help with a Federal Agency" link read from each
+  office's own house.gov/senate.gov home page (cached 24h). Never guess a House
+  district from a ZIP: one-seat states resolve, others link to House.gov and let
+  the person pick. Policy goals about claims still map as usual.
+- **Viewing as a firm**: `forgetFirmData()` (lib/firm-cache.ts) must run on
+  every firm switch; queries never go stale, so the last firm's data would show.
 - **Decision Briefs** (/briefs): paste URLs → Parallel extract → Claude brief
   → magic-link public share. Exercised and working.
 - **"Should I be worried?"** (ask box on dashboard + /briefs; "Should I be
