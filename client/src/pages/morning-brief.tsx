@@ -388,34 +388,79 @@ function strategyNotes(item: RankedItem) {
 
 // ─── Summary row ──────────────────────────────────────────────────────────────
 
+// Where each summary card goes: the heading of its section further down.
+const PRIORITIES_ID = "brief-what-matters-most";
+const WATCHING_ID = "brief-worth-watching";
+const REVIEWED_ID = "brief-items-reviewed";
+
+/** Scrolls a section to just below the header and moves focus to its heading. */
+function goToSection(headingId: string) {
+  const heading = document.getElementById(headingId);
+  const scroller = heading?.closest("main");
+  if (!heading || !scroller) return;
+  heading.focus({ preventScroll: true });
+  // The two panels are sections; the reviewed summary is a footer inside one.
+  const section = (headingId === REVIEWED_ID ? heading.parentElement : heading.closest("section")) ?? heading;
+  // Not scrollIntoView: that also moves the page itself and hides the header.
+  scroller.scrollTo({
+    top: scroller.scrollTop + section.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16,
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+  });
+}
+
 const twoDigits = (n: number) => (n > 0 && n < 10 ? `0${n}` : n.toLocaleString());
 
 function BriefSummary({ brief }: { brief: BriefResult }) {
   const top = brief.highRelevance.length;
   const stats = [
-    { n: top, label: top === 1 ? "Top priority" : "Top priorities", note: top > 0 ? "Requires attention" : "Nothing urgent", gold: top > 0 },
-    { n: brief.worthWatching.length, label: "Worth watching", note: "Relevant developments" },
-    { n: brief.scoringMetadata.totalItemsConsidered, label: "Items reviewed", note: "News and agency releases" },
+    { n: top, label: top === 1 ? "Top priority" : "Top priorities", note: top > 0 ? "Requires attention" : "Nothing urgent", gold: top > 0, to: PRIORITIES_ID, section: "What matters most" },
+    { n: brief.worthWatching.length, label: "Worth watching", note: "Relevant developments", to: WATCHING_ID, section: "Worth watching" },
+    { n: brief.scoringMetadata.totalItemsConsidered, label: "Items reviewed", note: "News and agency releases", to: REVIEWED_ID, section: "Items reviewed" },
   ];
   return (
-    <dl className="mb-5 grid grid-cols-3 overflow-hidden rounded-lg border bg-card max-[760px]:grid-cols-1" data-testid="brief-summary">
+    <ul className="mb-5 grid grid-cols-3 overflow-hidden rounded-lg border bg-card max-[760px]:grid-cols-1" data-testid="brief-summary">
       {stats.map((s, i) => (
-        <div
-          key={s.label}
-          className={`flex items-center gap-[15px] px-[23px] py-4 max-[1100px]:px-4 max-[760px]:px-[15px] max-[760px]:py-[11px] ${
-            i > 0 ? "border-l max-[760px]:border-l-0 max-[760px]:border-t" : ""
-          }`}
-        >
-          <dd className={`order-first min-w-[2ch] text-[32px] font-bold leading-none tracking-[-1px] tabular-nums ${s.gold ? "text-[#a06827] dark:text-amber-300" : ""}`}>
-            {twoDigits(s.n)}
-          </dd>
-          <dt className="min-w-0">
-            <span className="block text-[14px] font-bold">{s.label}</span>
-            <span className="block text-[12px] text-muted-foreground">{s.note}</span>
-          </dt>
-        </div>
+        <li key={s.to} className={i > 0 ? "border-l max-[760px]:border-l-0 max-[760px]:border-t" : ""}>
+          {/* The focus ring sits inside the card: the row clips anything outside it. */}
+          <button
+            type="button"
+            onClick={() => goToSection(s.to)}
+            className="flex h-full w-full items-center gap-[15px] px-[23px] py-4 text-left transition-colors hover:bg-muted/50 focus-visible:!outline-primary focus-visible:![outline-offset:-3px] max-[1100px]:px-4 max-[760px]:px-[15px] max-[760px]:py-[11px]"
+            data-testid={`summary-${s.to}`}
+          >
+            <span className={`min-w-[2ch] text-[32px] font-bold leading-none tracking-[-1px] tabular-nums ${s.gold ? "text-[#a06827] dark:text-amber-300" : ""}`}>
+              {twoDigits(s.n)}
+            </span>
+            <span className="min-w-0">
+              <span className="block text-[14px] font-bold">{s.label}</span>
+              <span className="block text-[12px] text-muted-foreground">{s.note}</span>
+              <span className="sr-only">Go to {s.section}</span>
+            </span>
+          </button>
+        </li>
       ))}
-    </dl>
+    </ul>
+  );
+}
+
+/** The brief keeps counts, not a list, for everything it reviewed. */
+function ReviewedSummary({ meta }: { meta: BriefResult["scoringMetadata"] }) {
+  return (
+    <div className="border-t bg-muted/40 px-[18px] py-3 text-[12px] text-muted-foreground" data-testid="brief-reviewed">
+      <h3 id={REVIEWED_ID} tabIndex={-1} className="w-fit font-bold text-foreground">
+        Items reviewed
+      </h3>
+      <p className="mt-0.5">
+        {meta.totalItemsConsidered === 0
+          ? `No items were reviewed from the last ${meta.windowUsedHours} hours.`
+          : [
+              `${meta.totalItemsConsidered.toLocaleString()} from the last ${meta.windowUsedHours} hours`,
+              `${meta.highRelevanceCount} top ${meta.highRelevanceCount === 1 ? "priority" : "priorities"}`,
+              `${meta.worthWatchingCount} worth watching`,
+              `${meta.ignoredCount} lower-relevance ${meta.ignoredCount === 1 ? "item" : "items"} not shown`,
+            ].join(" · ")}
+      </p>
+    </div>
   );
 }
 
@@ -651,6 +696,7 @@ export default function MorningBriefPage() {
               <Panel testId="panel-top-priorities">
                 <PanelHead
                   size="lg"
+                  headingId={PRIORITIES_ID}
                   title="What matters most"
                   action={
                     <span className="text-[11px] font-bold uppercase tracking-[1px] text-muted-foreground">Last {windowHours} hours</span>
@@ -675,6 +721,7 @@ export default function MorningBriefPage() {
               <Panel testId="panel-worth-watching">
                 <PanelHead
                   size="lg"
+                  headingId={WATCHING_ID}
                   title="Worth watching"
                   action={
                     watching.length > WATCHING_SHOWN && (
@@ -699,9 +746,7 @@ export default function MorningBriefPage() {
                 ) : (
                   <p className="p-5 text-[14px] text-muted-foreground">Nothing else to watch right now.</p>
                 )}
-                <p className="border-t bg-muted/40 px-[18px] py-3 text-[12px] text-muted-foreground">
-                  {brief.scoringMetadata.ignoredCount} lower-relevance items not shown
-                </p>
+                <ReviewedSummary meta={brief.scoringMetadata} />
               </Panel>
             </>
           )}
