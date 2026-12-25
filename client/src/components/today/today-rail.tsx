@@ -155,6 +155,9 @@ const MARKET_CATEGORIES = [
   { id: "health", label: "Health", apiCategory: "Health" },
 ];
 
+const MARKETS_ROW = "grid min-[1101px]:grid-cols-5";
+
+/** Five markets side by side; a list when there isn't room. */
 export function MarketsPanel() {
   const [category, setCategory] = useState(MARKET_CATEGORIES[0]);
   const { data: markets, isLoading } = useQuery<KalshiMarket[]>({
@@ -200,25 +203,25 @@ export function MarketsPanel() {
           ))}
         </div>
         {isLoading ? (
-          <div className="space-y-3 px-4 pb-4">
-            {[1, 2, 3].map((i) => <Skeleton key={i} className="h-9 w-full" />)}
+          <div className={`${MARKETS_ROW} gap-3 px-4 pb-4`}>
+            {[1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-[72px] w-full" />)}
           </div>
         ) : !markets || markets.length === 0 ? (
           <div className="flex items-center gap-2 px-4 pb-4 text-sm text-muted-foreground">
             <BarChart3 className="h-4 w-4" /> No open markets in this category.
           </div>
         ) : (
-          <div className="divide-y">
+          <div className={`${MARKETS_ROW} divide-y min-[1101px]:divide-x min-[1101px]:divide-y-0`}>
             {markets.slice(0, 5).map((m) => {
               return (
                 <Link
                   key={m.ticker}
                   href="/predictions"
-                  className="block px-4 py-2.5 transition-colors hover:bg-muted/50"
+                  className="flex min-w-0 flex-col justify-between px-4 py-2.5 transition-colors hover:bg-muted/50"
                   data-testid={`market-card-${m.ticker}`}
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <p className="text-sm font-medium leading-snug line-clamp-2" data-testid={`market-title-${m.ticker}`}>
+                  <div className="flex items-start justify-between gap-3 min-[1101px]:flex-1 min-[1101px]:flex-col min-[1101px]:gap-1">
+                    <p className="text-sm font-medium leading-snug line-clamp-2 min-[1101px]:line-clamp-5" title={m.title} data-testid={`market-title-${m.ticker}`}>
                       {m.title}
                     </p>
                     <span className="shrink-0 text-base font-bold tabular-nums" data-testid={`market-price-${m.ticker}`}>

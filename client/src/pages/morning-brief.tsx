@@ -765,9 +765,14 @@ export default function MorningBriefPage() {
           {weatherPref === "sometimes" && <WeatherWatchCard />}
           {/* The forecast always shows; the weather answer only moves the alerts card. */}
           <DcOutlookPanel />
-          {showMarkets && <MarketsPanel />}
         </aside>
       </div>
+      {/* Across the bottom: in either column it leaves the other one short. */}
+      {showMarkets && (
+        <div className="mt-[17px]">
+          <MarketsPanel />
+        </div>
+      )}
 
       {/* Side Panel */}
       <ItemPanel
