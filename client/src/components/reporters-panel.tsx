@@ -55,7 +55,7 @@ export function MapReporters({ map }: { map: StrategyMap }) {
           <Bylines rows={r.records} across />
         )}
         {r.status !== "unavailable" && (
-          <OpenAll topic={r.status === "found" ? map.topic : ""} label={r.total > r.records.length ? `See all ${r.total} in the Media Directory` : "Open the Media Directory"} />
+          <OpenAll topic={r.status === "found" ? (map.mediaTopic ?? map.topic) : ""} label={r.total > r.records.length ? `See all ${r.total} in the Media Directory` : "Open the Media Directory"} />
         )}
       </div>
     </>

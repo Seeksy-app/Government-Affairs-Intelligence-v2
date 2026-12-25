@@ -87,6 +87,8 @@ export type StrategyMap = {
   contacts?: OfficeList;
   /** Things the objective asked for that this feature does not do. */
   limits: string[];
+  /** Words to open the Media Directory on. For a bill number alone, words from the bill's title. */
+  mediaTopic?: string;
   /** Who has reported on the topic, beside the other kinds of map. Never part of a saved route. */
   reporters?: { status: "found" | "missing" | "unavailable"; total: number; records: EvidenceRecord[] };
   checkedAt: string;
@@ -154,7 +156,9 @@ export function screenObjective(raw: string): string | null {
 // ── Reading the objective ───────────────────────────────────────────────────
 
 const MEDIA_PEOPLE = "(?:reporters?|journalists?|correspondents?|(?:news|tv|television|radio|broadcast) (?:anchors?|hosts?)|anchors|broadcasters|(?:media|press|newsroom) contacts?|bylines?)";
-const MEDIA_ASK = new RegExp(`\\b${MEDIA_PEOPLE}\\b|\\bwho(?:'s| is| has|'ve| have)? (?:been )?(?:reports?|reported|reporting|covers?|covered|covering|writes?|writing|written) (?:on|about|\\w+)`, "i");
+/** "Who covers the cost of…" asks who pays, not who reports. */
+const NOT_PAYING = "(?!.{0,24}\\bcover(?:s|ed|ing)? (?:(?:the|these|those|any|its|their|full|total|extra|remaining|added) ){0,3}(?:costs?|expenses?|premiums?|fees?|co-?pays?|deductibles?|shortfall|price|tab)\\b)";
+const MEDIA_ASK = new RegExp(`\\b${MEDIA_PEOPLE}\\b|\\bwho${NOT_PAYING}(?:'s| is| has|'ve| have)? (?:been )?(?:reports?|reported|reporting|covers?|covered|covering|writes?|writing|written) (?:on|about|\\w+)`, "i");
 const MEDIA_WORDS = new RegExp(`\\b(?:${MEDIA_PEOPLE}|reports?|reported|reporting|covers|covered|covering|cover|writes?|writing|written|coverage(?= (?:of|on|about)\\b)|broadcast(?= (?:journalists?|reporters?|news|media))|news outlets?)\\b`, "gi");
 
 /** "Who should we contact in the media", "the best contact for press coverage": the press, not Congress. */
@@ -162,7 +166,7 @@ const MEDIA_REACH = /\b(?:contact|call|ask|approach)\b.{0,12}\b(?:in|at|for)\s+(
 
 /** Asking to be shown reporters, not just mentioning them ("a memo for reporters"). */
 const MEDIA_FIND = new RegExp(
-  `\\b(?:which|what|find|list|identify|show|need|get|looking for)\\s+(?:(?:me|us|of|the|any|some|all|national|local|tv|television|news)\\s+){0,3}${MEDIA_PEOPLE}\\b|(?<!\\b(?:for|to|with|brief|tell)\\s+(?:the\\s+)?)\\b${MEDIA_PEOPLE}\\s+(?:who |that )?(?:have )?(?:cover|report|writ)|\\bwho(?:'s| is| has|'ve| have)? (?:been )?(?:reports?|reported|reporting|covers?|covered|covering) (?:on|about|\\w+)`,
+  `\\b(?:which|what|find|list|identify|show|need|get|looking for)\\s+(?:(?:me|us|of|the|any|some|all|national|local|tv|television|news)\\s+){0,3}${MEDIA_PEOPLE}\\b|(?<!\\b(?:for|to|with|brief|tell)\\s+(?:the\\s+)?)\\b${MEDIA_PEOPLE}\\s+(?:who |that )?(?:have )?(?:cover|report|writ)|\\bwho${NOT_PAYING}(?:'s| is| has|'ve| have)? (?:been )?(?:reports?|reported|reporting|covers?|covered|covering) (?:on|about|\\w+)`,
   "i",
 );
 

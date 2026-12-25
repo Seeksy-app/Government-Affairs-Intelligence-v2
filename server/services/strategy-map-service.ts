@@ -855,6 +855,7 @@ export async function buildStrategyMap(input: {
     routes,
     ...(contactList ? { contacts: contactList } : {}),
     limits: intent === "media" ? [...limitsFor(objective), MEDIA_LIMITS] : limitsFor(objective),
+    mediaTopic: words.join(" "),
     reporters,
     checkedAt: new Date().toISOString(),
   };

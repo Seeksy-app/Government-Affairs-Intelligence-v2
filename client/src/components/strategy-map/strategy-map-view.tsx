@@ -386,7 +386,7 @@ export function MapResults({ view, boards, onOpenBoard }: { view: View; boards: 
               <EvidenceRail map={map} example={false} selected={selected} onSave={(routeId) => !casework && setSaving({ map, routeId })} />
             </Panel>
             {map.intent === "media" && (
-              <Button type="button" variant="outline" className="mt-4 w-full text-[13px]" onClick={() => openMedia(map.topic)} data-testid="button-open-media">
+              <Button type="button" variant="outline" className="mt-4 w-full text-[13px]" onClick={() => openMedia(map.mediaTopic ?? map.topic)} data-testid="button-open-media">
                 Open this in the Media Directory
               </Button>
             )}
