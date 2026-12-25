@@ -1,3 +1,4 @@
+import { staffDirectoryAvailable, staffNotice } from "@shared/source-policy";
 import { useCallback, useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -879,8 +880,8 @@ function StrategyKanbanBoard({
               variant="outline"
               className="text-[13px]"
               onClick={() => suggestMutation.mutate()}
-              disabled={suggestMutation.isPending || boardKeywords.length === 0}
-              title={boardKeywords.length === 0 ? "Add keywords to this board to enable suggestions" : undefined}
+              disabled={!staffDirectoryAvailable || suggestMutation.isPending || boardKeywords.length === 0}
+              title={!staffDirectoryAvailable ? staffNotice : boardKeywords.length === 0 ? "Add keywords to this board to enable suggestions" : undefined}
               data-testid="button-ai-suggest"
             >
               {suggestMutation.isPending ? <Loader2 className="animate-spin" /> : <UserPlus />}
@@ -1177,7 +1178,7 @@ function StrategyKanbanBoard({
                     </DialogHeader>
                     <div className="space-y-3">
                       <Input
-                        placeholder="Search staffers..."
+                        disabled={!staffDirectoryAvailable} placeholder={staffDirectoryAvailable ? "Search staffers..." : "Staff search paused"}
                         value={addCardSearch}
                         onChange={(e) => setAddCardSearch(e.target.value)}
                         data-testid="input-add-card-search"
@@ -2425,7 +2426,8 @@ export default function StrategyBoardPage() {
         </p>
       )}
 
-      {activeView === "access" && <AccessMappingBoard />}
+      {!staffDirectoryAvailable && <p role="status" className="rounded-lg border bg-card p-3 text-sm">{staffNotice} <a className="underline" href="/network">Browse members</a> · <a className="underline" href="/strategy">Use the public-source map</a></p>}
+      {staffDirectoryAvailable && activeView === "access" && <AccessMappingBoard />}
       {activeView === "kanban" && (
         <StrategyKanbanBoard
           onMapPath={goToPathFinder}
@@ -2436,10 +2438,10 @@ export default function StrategyBoardPage() {
         />
       )}
       {activeView === "bill-influence" && <BillInfluenceView prefill={billPrefill} onMapPath={goToPathFinder} />}
-      {activeView === "pathfinder" && (
+      {staffDirectoryAvailable && activeView === "pathfinder" && (
         <NetworkPathFinder prefill={pathfinderPrefill} onLookUpBill={goToBill} onOpenPipeline={() => setActiveView("kanban")} />
       )}
-      {activeView === "power-grid" && <PowerGridDashboard onMapPath={goToPathFinder} />}
+      {staffDirectoryAvailable && activeView === "power-grid" && <PowerGridDashboard onMapPath={goToPathFinder} />}
     </StrategyFrame>
   );
 }

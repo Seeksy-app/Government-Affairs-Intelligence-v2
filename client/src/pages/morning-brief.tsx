@@ -75,6 +75,8 @@ interface BriefResult {
   highRelevance: RankedItem[];
   worthWatching: RankedItem[];
   generatedAt: string;
+  cachedSnapshot?: boolean;
+  latest?: { news: string | null; press: string | null };
   scoringMetadata: {
     totalItemsConsidered: number;
     highRelevanceCount: number;
@@ -413,7 +415,7 @@ const twoDigits = (n: number) => (n > 0 && n < 10 ? `0${n}` : n.toLocaleString()
 function BriefSummary({ brief }: { brief: BriefResult }) {
   const top = brief.highRelevance.length;
   const stats = [
-    { n: top, label: top === 1 ? "Top priority" : "Top priorities", note: top > 0 ? "Requires attention" : "Nothing urgent", gold: top > 0, to: PRIORITIES_ID, section: "What matters most" },
+    { n: top, label: top === 1 ? "Top priority" : "Top priorities", note: top > 0 ? "Requires attention" : "None flagged", gold: top > 0, to: PRIORITIES_ID, section: "What matters most" },
     { n: brief.worthWatching.length, label: "Worth watching", note: "Relevant developments", to: WATCHING_ID, section: "Worth watching" },
     { n: brief.scoringMetadata.totalItemsConsidered, label: "Items reviewed", note: "News and agency releases", to: REVIEWED_ID, section: "Items reviewed" },
   ];
@@ -457,7 +459,7 @@ function ReviewedSummary({ meta }: { meta: BriefResult["scoringMetadata"] }) {
               `${meta.totalItemsConsidered.toLocaleString()} from the last ${meta.windowUsedHours} hours`,
               `${meta.highRelevanceCount} top ${meta.highRelevanceCount === 1 ? "priority" : "priorities"}`,
               `${meta.worthWatchingCount} worth watching`,
-              `${meta.ignoredCount} lower-relevance ${meta.ignoredCount === 1 ? "item" : "items"} not shown`,
+              `${meta.ignoredCount} other ${meta.ignoredCount === 1 ? "item" : "items"} not shown`,
             ].join(" · ")}
       </p>
     </div>
@@ -651,7 +653,16 @@ export default function MorningBriefPage() {
         }
       />
 
-      {brief && <BriefSummary brief={brief} />}
+      {brief && <>
+        <BriefSummary brief={brief} />
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground" data-testid="source-dates">
+          <b>{brief.cachedSnapshot || error ? "Earlier snapshot" : "Brief generated"} · {generatedAt}</b>
+          {(["news", "press"] as const).map(key => {
+            const date = brief.latest?.[key];
+            return <span key={key}>{key === "news" ? "News" : "Agency releases"} · {date ? "Latest stored publication " + new Date(date).toLocaleDateString() : "No dated records in this window"}</span>;
+          })}
+        </div>
+      </>}
 
       <div className="grid grid-cols-[minmax(0,1fr)_310px] items-start gap-5 max-[1100px]:grid-cols-[minmax(0,1fr)_265px] max-[760px]:grid-cols-1">
         <div className="min-w-0 space-y-[17px]" data-testid="section-morning-brief">
@@ -706,7 +717,9 @@ export default function MorningBriefPage() {
                   <ItemCard item={lead} variant="feature" onClick={() => openItem(lead)} onAsk={() => handleAsk(lead)} isAsking={ask.isPending} />
                 ) : (
                   <p className="p-5 text-[14px] text-muted-foreground">
-                    Nothing urgent in this window — a quiet day for {brief.clientName}.
+                    {brief.scoringMetadata.totalItemsConsidered === 0
+                      ? "No records available to assess. Check source coverage before drawing conclusions."
+                      : "No high-priority items among the records reviewed."}
                   </p>
                 )}
                 {otherPriorities.length > 0 && (

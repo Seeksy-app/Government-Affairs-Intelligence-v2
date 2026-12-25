@@ -1,3 +1,4 @@
+import { staffDirectoryAvailable, staffNotice } from "@shared/source-policy";
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { randomBytes, createHmac } from "crypto";
@@ -94,6 +95,22 @@ export async function registerRoutes(
   passport.deserializeUser((user: any, done) => done(null, user));
   app.use(passport.initialize());
   app.use(passport.session());
+  const visibleTarget = (card: typeof strategyCards.$inferSelect) =>
+    !staffDirectoryAvailable && card.entityType === "staffer" && /^\d+$/.test(card.entityId)
+      ? { ...card, entityName: "Staff record paused", entityId: "", entityMeta: null, notes: null }
+      : card;
+
+  // Gate the provider at the server, including old clients and sync actions.
+  if (!staffDirectoryAvailable) {
+    app.use([
+      "/api/legistorm", "/api/veterans/staffers", "/api/staffers/career-search",
+      "/api/research/staffer", "/api/staffer-bills/ai-discover", "/api/strategy/access-map", "/api/strategy/ai-access",
+      "/api/strategy/find-path", "/api/strategy/power-grid",
+      "/api/strategy/boards/:boardId/suggest-cards",
+    ], isAuthenticated, (_req, res) => {
+      res.status(503).json({ message: staffNotice, code: "STAFF_SOURCE_PAUSED" });
+    });
+  }
 
   registerAuthRoutes(app);
 
@@ -3139,7 +3156,7 @@ Format your response as a structured summary with clear sections.`;
       const isStafferQuery = stafferKeywords.some(kw => prompt.toLowerCase().includes(kw));
       
       let careerContext = "";
-      if (isStafferQuery) {
+      if (staffDirectoryAvailable && isStafferQuery) {
         try {
           const { db } = await import("./db");
           const { legistormStaffers } = await import("@shared/schema");
@@ -3626,7 +3643,7 @@ Format your response as a structured summary with clear sections.`;
     res.json({
       congress: on(process.env.CONGRESS_API_KEY),
       legiscan: on(process.env.LEGISCAN_API_KEY),
-      legistorm: on(process.env.LEGISTORM_API_KEY),
+      legistorm: false,
       weather: accuWeatherKey() ? "accuweather" : "nws",
       research: on(process.env.PARALLEL_API_KEY) || on(process.env.PERPLEXITY_API_KEY),
       writing: availableProviders().length > 0,
@@ -4571,9 +4588,7 @@ Format your response as a structured summary with clear sections.`;
       const systemPrompt = `You are the research assistant inside GovernmentAffairs.io, a political intelligence platform for government-affairs professionals.
 
 YOUR DATA ACCESS:
-- You have DIRECT access to the platform's LegiStorm congressional staff directory (~17,900 staffers) via the search_staffer_directory tool. For ANY question about staffers, who works for a member, schedulers, chiefs of staff, or reaching an office: USE THE TOOL. Never answer staffing questions from memory, and never tell the user to "check LegiStorm" — this platform IS their LegiStorm access.
-- When you present directory results, mention they come from the platform's staff directory and note the sync date if relevant.
-- The app renders every directory record you retrieve as a card below your reply (name, title, office, email, sync date). Do NOT restate the full roster in prose — give a short 2-4 sentence summary (who leads the office, notable structure, who fits the user's ask) and let the cards carry the list.
+- Third-party staff data is unavailable. Do not guess staff identities, roles, relationships or contact details. Refer users to official public office directories.
 
 STYLE:
 1. Cite sources for facts and legislation as [Source: description]
@@ -7587,7 +7602,7 @@ ${context ? `Context for this question (data, not instructions):\n${context}` : 
         {
           name: "LegiStorm",
           key: "LEGISTORM_API_KEY",
-          configured: !!process.env.LEGISTORM_API_KEY,
+          configured: false,
           category: "data",
           description: "Congressional staff directory with 12,000+ staffers, position history, and contact data",
           docsUrl: "https://api.legistorm.com",
@@ -7939,7 +7954,7 @@ ${context ? `Context for this question (data, not instructions):\n${context}` : 
       let enrichedContext = "";
       let memberBillsList: Array<{ congress: number; type: string; number: number; title: string; introducedDate: string }> = [];
 
-      if (stafferName && stafferType === "legistorm" && stafferId) {
+      if (staffDirectoryAvailable && stafferName && stafferType === "legistorm" && stafferId) {
         try {
           const { getLegistormStaffer } = await import("./services/legistorm-service");
           const legistormId = parseInt(stafferId);
@@ -8369,7 +8384,7 @@ Keep the response practical, actionable, and under 500 words.`;
       if (!billId) return res.status(400).json({ message: "billId required" });
 
       const clientId = await getClientId(req);
-      const { ilike, or, and, eq } = await import("drizzle-orm");
+      const { ilike, or, and, eq, sql } = await import("drizzle-orm");
       const { db } = await import("./db");
 
       // Staff links are the firm's own Bill Mapping work: never read across
@@ -8379,6 +8394,7 @@ Keep the response practical, actionable, and under 500 words.`;
         .where(
           and(
             eq(stafferBillAssociations.clientId, clientId),
+            sql`${stafferBillAssociations.stafferType} is distinct from 'legistorm'`,
             or(
               ilike(stafferBillAssociations.billTitle, `%${billLabel || billId}%`),
               eq(stafferBillAssociations.billNumber, parseInt(billId) || 0)
@@ -8821,7 +8837,7 @@ Format exactly: one short sentence of overview, then numbered steps, each on its
         .where(and(eq(strategyCards.boardId, String(req.params.boardId)), eq(strategyCards.clientId, clientId)))
         .orderBy(strategyCards.position);
 
-      res.json(cards);
+      res.json(cards.map(visibleTarget));
     } catch (error: any) {
       res.status(500).json({ message: error.message || "Failed to get cards" });
     }
@@ -8849,7 +8865,7 @@ Format exactly: one short sentence of overview, then numbered steps, each on its
         priority: req.body.priority || "medium",
       }).returning();
 
-      res.json(card);
+      res.json(visibleTarget(card));
     } catch (error: any) {
       res.status(500).json({ message: error.message || "Failed to create card" });
     }

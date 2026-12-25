@@ -2203,7 +2203,7 @@ export class DatabaseStorage implements IStorage {
 
   // Staffer-Bill Associations
   async getStafferBillAssociations(clientId: string, filters?: { stafferId?: string; stafferType?: string; trackedBillId?: string }): Promise<StafferBillAssociation[]> {
-    const conditions = [eq(stafferBillAssociations.clientId, clientId)];
+    const conditions = [and(eq(stafferBillAssociations.clientId, clientId), sql`${stafferBillAssociations.stafferType} is distinct from 'legistorm'`)];
     if (filters?.stafferId) conditions.push(eq(stafferBillAssociations.stafferId, filters.stafferId));
     if (filters?.stafferType) conditions.push(eq(stafferBillAssociations.stafferType, filters.stafferType));
     if (filters?.trackedBillId) conditions.push(eq(stafferBillAssociations.trackedBillId, filters.trackedBillId));
@@ -2211,7 +2211,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getStafferBillAssociation(id: string): Promise<StafferBillAssociation | undefined> {
-    const [result] = await db.select().from(stafferBillAssociations).where(eq(stafferBillAssociations.id, id));
+    const [result] = await db.select().from(stafferBillAssociations).where(and(eq(stafferBillAssociations.id, id), sql`${stafferBillAssociations.stafferType} is distinct from 'legistorm'`));
     return result;
   }
 
@@ -2231,13 +2231,13 @@ export class DatabaseStorage implements IStorage {
 
   async getStafferBillsByStaffer(clientId: string, stafferType: string, stafferId: string): Promise<StafferBillAssociation[]> {
     return db.select().from(stafferBillAssociations)
-      .where(and(eq(stafferBillAssociations.clientId, clientId), eq(stafferBillAssociations.stafferType, stafferType), eq(stafferBillAssociations.stafferId, stafferId)))
+      .where(and(and(eq(stafferBillAssociations.clientId, clientId), sql`${stafferBillAssociations.stafferType} is distinct from 'legistorm'`), eq(stafferBillAssociations.stafferType, stafferType), eq(stafferBillAssociations.stafferId, stafferId)))
       .orderBy(desc(stafferBillAssociations.yearStart));
   }
 
   async getStafferBillsByBill(clientId: string, trackedBillId: string): Promise<StafferBillAssociation[]> {
     return db.select().from(stafferBillAssociations)
-      .where(and(eq(stafferBillAssociations.clientId, clientId), eq(stafferBillAssociations.trackedBillId, trackedBillId)))
+      .where(and(and(eq(stafferBillAssociations.clientId, clientId), sql`${stafferBillAssociations.stafferType} is distinct from 'legistorm'`), eq(stafferBillAssociations.trackedBillId, trackedBillId)))
       .orderBy(stafferBillAssociations.stafferName);
   }
 

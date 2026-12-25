@@ -1,3 +1,4 @@
+import { staffDirectoryAvailable } from "@shared/source-policy";
 // Global search (header search box / ⌘K). One query fans out to every place a
 // user might mean, in parallel:
 // - firm-scoped: tracked bills, contacts, research projects (matters),
@@ -54,7 +55,7 @@ export async function globalSearch(clientId: string | null, rawQuery: string): P
       if (digits) match.push(sql`${trackedBills.billNumber}::text = ${digits}`);
       return db.select().from(trackedBills).where(and(eq(trackedBills.clientId, cid), or(...match))).limit(6);
     }),
-    db
+    !staffDirectoryAvailable ? Promise.resolve([]) : db
       .select({
         legistormId: legistormStaffers.legistormId,
         fullName: legistormStaffers.fullName,
