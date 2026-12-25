@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { JournalistProfile } from "./journalist-profile";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useHistoryState, navigate } from "wouter/use-browser-location";
 import { ExternalLink, Loader2, Radio, RotateCcw, Search } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
@@ -26,11 +27,11 @@ function Out({ href, children, className = "" }: { href: string; children: React
   );
 }
 
-function PersonCard({ p }: { p: MediaPerson }) {
+function PersonCard({ p, open }: { p: MediaPerson; open: () => void }) {
   return (
     <li className="flex min-w-0 flex-col rounded-xl border bg-card p-4 shadow-sm" data-testid="media-person" data-person={p.id}>
       <div className="flex items-start justify-between gap-3">
-        <h3 className="min-w-0 break-words text-[16px] font-bold leading-snug tracking-tight">{p.name}</h3>
+        <h3 className="min-w-0 break-words text-[16px] font-bold leading-snug tracking-tight"><button className="text-left underline decoration-primary/40 underline-offset-4 hover:decoration-primary" onClick={open} aria-label={`View profile for ${p.name}`}>{p.name}</button></h3>
         {p.onAir && (
           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-foreground">
             <Radio className="h-3 w-3" aria-hidden /> On air
@@ -69,7 +70,8 @@ function PersonCard({ p }: { p: MediaPerson }) {
 
 export default function MediaDirectoryPage() {
   // The search lives in this history entry, so Back returns to it and the address stays plain.
-  const query = (useHistoryState<MediaLink | null>()?.mediaTopic ?? "").slice(0, MEDIA_QUERY_MAX);
+  const entry = useHistoryState<(MediaLink & { profileId?: string }) | null>();
+  const query = (entry?.mediaTopic ?? "").slice(0, MEDIA_QUERY_MAX);
   const [text, setText] = useState(query);
   const [outlet, setOutlet] = useState<OutletKey | null>(null);
   const [onAir, setOnAir] = useState(false);
@@ -98,6 +100,21 @@ export default function MediaDirectoryPage() {
   const filtered = !!outlet || onAir;
   const people = data?.people ?? [];
 
+  const previous = useRef(entry?.profileId);
+  useEffect(() => {
+    if (!entry?.profileId && previous.current) {
+      document.querySelector<HTMLButtonElement>(`[data-person="${CSS.escape(previous.current)}"] h3 button`)?.focus();
+    }
+    previous.current = entry?.profileId;
+  }, [entry?.profileId]);
+
+  if (entry?.profileId && !blocked) {
+    const person = people.find(p => p.id === entry.profileId);
+    return <PageShell>
+      <button className="mb-4 text-sm font-semibold underline underline-offset-4" onClick={() => window.history.back()}>← Media Directory</button>
+      {isPending ? <p role="status">Loading profile…</p> : isError ? <p role="alert">Profile unavailable. <button className="underline" onClick={() => refetch()}>Retry</button></p> : person ? <JournalistProfile key={person.id} person={person} /> : <p role="status">This profile is no longer in these results.</p>}
+    </PageShell>;
+  }
   return (
     <PageShell>
       <PageHeader
@@ -201,7 +218,7 @@ export default function MediaDirectoryPage() {
           ) : (
             <>
               <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-testid="media-results">
-                {people.slice(0, shown).map((p) => <PersonCard key={p.id} p={p} />)}
+                {people.slice(0, shown).map((p) => <PersonCard key={p.id} p={p} open={() => navigate("/media", { state: { mediaTopic: query, profileId: p.id } })} />)}
               </ul>
               {shown < people.length && (
                 <div className="mt-5 text-center">
