@@ -106,8 +106,9 @@ the live guide wins — re-vendor it here.
   navy gradient with a hairline ring in dark mode so it stands off the
   canvas). Reference pages, cards and content stay white.
 - **Today (`/dashboard`)** is the home page: the Morning Brief is the page
-  body, with a right rail of At a glance, Recent briefs and Prediction
-  markets (`components/today/today-rail.tsx`). `/morning-brief` redirects.
+  body, with a right rail (At a glance and others,
+  `components/today/today-rail.tsx`) and Prediction markets in a row across
+  the bottom. `/morning-brief` redirects.
 - **Use the room:** pages run wide with side padding that grows with the screen (`PageShell`: 40–80px sides, 1600px cap);
   split wide content into columns (Morning Brief: priorities | watch list;
   brief page: brief | sources) rather than centering a narrow column.
