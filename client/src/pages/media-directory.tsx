@@ -1,3 +1,4 @@
+import { PublisherProfile } from "@/components/publisher-profile";
 import {Portrait,StoryPhoto,Credits} from "./media-photos";
 import { JournalistProfile } from "./journalist-profile";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -44,6 +45,7 @@ function PersonCard({ p, open }: { p: MediaPerson; open: () => void }) {
         <span className="font-semibold text-foreground">{p.outlet}</span>
         {p.carriedBy.length > 0 && ` · also ran in ${p.carriedBy.join(", ")}`}
       </p>
+      <PublisherProfile person={p} compact />
       {p.role && (
         <p className="mt-1 text-sm">
           {[p.role.title, p.role.program].filter(Boolean).join(", ")} · <Out href={p.role.url}>Official page</Out>
