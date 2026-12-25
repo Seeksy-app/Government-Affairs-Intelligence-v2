@@ -36,7 +36,7 @@ const { chromium } = require("playwright"),
       if (!u.pathname.startsWith("/api/")) return route.continue();
       const data = {
         "/api/auth/user": { id: firm, firstName: "Demo" },
-        "/api/user/role": { clientId: firm },
+        "/api/user/role": { clientId: firm, clientName: "Example Coalition" },
         "/api/onboarding": {
           firmName: "Example",
           onboarded: true,
@@ -88,6 +88,9 @@ const { chromium } = require("playwright"),
       };
       await page.getByRole("button", { name: /View profile/ }).click();
       await page.locator(".by-graph").waitFor();
+      const sidebar = page.locator("nav[aria-label=Main]");
+      assert.equal(await sidebar.getByTestId("nav-practice").count(), 0);
+      assert.equal(await sidebar.getByText("Workspace", { exact: true }).count(), 1);
       await shot("desktop");
       await page
         .locator("nav[aria-label=Main]")

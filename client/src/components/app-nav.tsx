@@ -455,13 +455,6 @@ export function AppNav() {
         </span>
       </Link>
 
-      {workspaceName && (
-        <div className="mx-3.5 my-3 max-h-[18vh] overflow-auto rounded-md border border-[#43546a] px-2.5 py-[9px] text-[12px] text-[#e7edf3] max-[760px]:hidden" data-testid="nav-practice">
-          {isClientView ? "Your practice" : "Signed in to"}
-          <b className="block break-words text-[13px] leading-snug text-white">{workspaceName}</b>
-        </div>
-      )}
-
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-3.5 pb-4 pt-1.5 max-[760px]:px-2">
         {groups.map((g) => (
           <div key={g.label} className={g.foot ? "mt-auto pt-3" : "mb-3"}>
