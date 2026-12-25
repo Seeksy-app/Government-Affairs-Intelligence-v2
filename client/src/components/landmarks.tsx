@@ -47,7 +47,6 @@ function row(
     <rect key={i} x={x + i * step} y={y} width={width} height={height} />
   ));
 }
-// Original architectural silhouettes. Both the mark and the larger engraving use this dome.
 function Dome() {
   return (
     <g fill="currentColor">
@@ -75,101 +74,72 @@ export function CapitolMark() {
     </svg>
   );
 }
+const photos = {
+  Capitol: {
+    file: "/landmarks/capitol.jpg",
+    author: "USCapitol",
+    license: "Public domain",
+    url: "https://commons.wikimedia.org/wiki/File:Capitol_Dome_at_Night_(8470822427).jpg",
+    terms:
+      "https://commons.wikimedia.org/wiki/File:Capitol_Dome_at_Night_(8470822427).jpg",
+  },
+  "White House": {
+    file: "/landmarks/white-house.jpg",
+    author: "Cezary Piwowarczyk",
+    license: "CC BY-SA 4.0",
+    url: "https://commons.wikimedia.org/wiki/File:White_House_Washington.JPG",
+    terms: "https://creativecommons.org/licenses/by-sa/4.0/",
+  },
+  "Lincoln Memorial": {
+    file: "/landmarks/lincoln.jpg",
+    author: "Martin Falbisoner",
+    license: "CC BY-SA 3.0",
+    url: "https://commons.wikimedia.org/wiki/File:Lincoln_Memorial_east_side.JPG",
+    terms: "https://creativecommons.org/licenses/by-sa/3.0/",
+  },
+  "Washington Monument": {
+    file: "/landmarks/monument.jpg",
+    author: "Greyfiveys",
+    license: "CC BY-SA 4.0",
+    url: "https://commons.wikimedia.org/wiki/File:Washington_Monument_2022.jpg",
+    terms: "https://creativecommons.org/licenses/by-sa/4.0/",
+  },
+  "Willard Hotel": {
+    file: "/landmarks/willard.jpg",
+    author: "Tony Hisgett",
+    license: "CC BY 2.0",
+    url: "https://commons.wikimedia.org/wiki/File:The_Willard_Washington_(27728663921).jpg",
+    terms: "https://creativecommons.org/licenses/by/2.0/",
+  },
+};
+
 function Artwork({ scene }: { scene: Scene }) {
   if (scene === "None") return null;
+  const dome = scene === "Capitol";
   return (
-    <svg
-      viewBox="0 0 200 200"
+    <div
       aria-hidden
-      className="block h-full w-full text-[#91aaba]"
-      preserveAspectRatio="xMidYMax slice"
-    >
-      <circle cx="134" cy="122" r="88" fill="#20394c" />
-      <g fill="currentColor">
-        {scene === "Capitol" && (
-          <g transform="translate(-40 7) scale(1.43)">
-            <Dome />
-            <g fill="#edbc76">{row(11, 59, 114, 7.8, 2, 7)}</g>
-          </g>
-        )}
-        {scene === "Washington Monument" && (
-          <>
-            <path d="M99 17l-8 21-6 139h29l-7-139Z" />
-            <path fill="#506e81" d="M99 17l8 21 7 139h-12L99 40Z" />
-            <path fill="#577487" d="M0 179h200v21H0z" />
-            <path d="M87 182h26l-6 18H93z" />
-          </>
-        )}
-        {scene === "Lincoln Memorial" && (
-          <>
-            <path d="M28 79h144v12H28zM19 94h162v12H19zM25 109h150v4H25zM26 165h148l24 26H2z" />
-            {row(12, 29, 115, 12.5, 6, 48)}
-            <path
-              stroke="#355066"
-              strokeWidth="2"
-              d="M20 171h160M15 177h170M10 183h180"
-            />
-          </>
-        )}
-        {scene === "White House" && (
-          <>
-            <path d="M100 45v40M100 46h22v10h-22" stroke="currentColor" />
-            <path d="M13 99h174v80H13zM8 95h184v3H8zM25 89h150v4H25z" />
-            <g fill="#152e42">
-              {row(15, 18, 111, 11.2, 6, 15)}
-              {row(15, 18, 139, 11.2, 6, 24)}
-              <path d="M59 98l41-21 41 21v81H59z" />
-            </g>
-            <path d="M56 98l44-23 44 23zM58 101h84v5H58zM62 169h76l14 14H48z" />
-            {row(6, 63, 108, 14, 5, 61)}
-          </>
-        )}
-        {scene === "Willard Hotel" && (
-          <>
-            <path d="M0 86l65-29 135 36v99H0z" />
-            <path fill="#577789" d="M0 86l65-29v135H0z" />
-            <path d="M34 80l6-29 24-21 24 21 6 30z" />
-            <path
-              stroke="#162f43"
-              strokeWidth="4"
-              fill="none"
-              d="M0 90l65-27 135 35M0 98l65-27 135 35M0 156l65-8 135 12"
-            />
-            {Array.from({ length: 15 }, (_, i) => (
-              <g
-                key={i}
-                fill={i % 5 === 0 ? "#ffe2a0" : "#183447"}
-                transform={
-                  "translate(" +
-                  (5 + i * 13) +
-                  " " +
-                  (82 + Math.abs(i - 5) * 3) +
-                  ")"
-                }
-              >
-                {row(1, 0, 0, 0, 6, 8)}
-                {row(1, 0, 13, 0, 6, 8)}
-                {row(1, 0, 26, 0, 6, 8)}
-                {row(1, 0, 39, 0, 6, 8)}
-              </g>
-            ))}
-            <g fill="#193448">{row(13, 4, 164, 15, 9, 24)}</g>
-          </>
-        )}
-      </g>
-      <path
-        fill="#04101d"
-        d="M0 140q12-15 19 7 20-6 17 14 20-8 25 20l24 8 58-4q3-20 19-13-1-19 15-16 7-24 23-15v59H0z"
-      />
-    </svg>
+      className="h-full w-full bg-cover bg-center"
+      style={{
+        backgroundImage:
+          "linear-gradient(180deg,rgba(9,25,39,.7),rgba(13,39,65,.22) 60%,rgba(5,18,31,.48)),url(" +
+          photos[scene].file +
+          ")",
+        backgroundPosition:
+          dome || scene === "Washington Monument" ? "center top" : "center",
+        backgroundColor: dome ? "#18334d" : "#375470",
+        backgroundBlendMode: dome ? "normal, screen" : "normal, luminosity",
+      }}
+    />
   );
 }
+
 export function SidebarFoot({ id }: { id: string }) {
   const scene = useScene(id);
   return scene === "None" ? null : (
     <div
       data-landmark={scene}
-      className="pointer-events-none -mx-3.5 -mb-4 h-[min(23vh,208px)] shrink-0 opacity-80 [mask-image:linear-gradient(transparent,black_65%)] max-[760px]:hidden"
+      className="pointer-events-none -mx-3.5 -mb-4 h-[min(23vh,208px)] [@media(min-height:960px)]:h-[290px] shrink-0 [mask-image:linear-gradient(transparent,black_42%)] max-[760px]:hidden"
     >
       <Artwork scene={scene} />
     </div>
@@ -219,6 +189,31 @@ export function Appearance({ id, close }: { id: string; close: () => void }) {
             </label>
           ))}
         </fieldset>
+        <details className="text-xs leading-relaxed text-muted-foreground">
+          <summary className="cursor-pointer">Photo credits</summary>
+          {Object.entries(photos).map(([name, p]) => (
+            <p key={name}>
+              <a
+                href={p.url}
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
+                {name}
+              </a>{" "}
+              · {p.author} ·{" "}
+              <a
+                href={p.terms}
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
+                {p.license}
+              </a>
+            </p>
+          ))}
+          Wikimedia Commons · Resized, cropped and toned under the same terms.
+        </details>
         {error && (
           <p role="alert">
             Browser storage is unavailable. Your preference was not saved.

@@ -89,6 +89,9 @@ const { chromium } = require("playwright"),
       await page.getByRole("button", { name: /View profile/ }).click();
       await page.locator(".by-graph").waitFor();
       await shot("desktop");
+      await page
+        .locator("nav[aria-label=Main]")
+        .screenshot({ path: "docs/landmarks/sidebar.png" });
       for (const width of [1500, 1024, 768, 390]) {
         await page.setViewportSize({ width, height: 900 });
         assert(
