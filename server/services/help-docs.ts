@@ -27,7 +27,7 @@ export const HELP: Array<{ name: string; description: string; docs: Doc[] }> = [
 - Your picture or initials in the top-right corner opens **Settings**, **Sources**, **Security** and **Log out**.
 
 ## The left rail
-**Today** is home. **People** holds contacts, your clients, the staff directory, members of Congress and client portals. **Strategy** and **Research** are for planning outreach and collecting material. **Bills** and **Hearings** follow legislation. **Help** is this page.
+**Today** is home. **People** holds contacts, your clients, the staff directory, the media directory, members of Congress and client portals. **Strategy** and **Research** are for planning outreach and collecting material. **Bills** and **Hearings** follow legislation. **Help** is this page.
 
 ## Today
 Your morning brief: the news and agency releases that matter to your firm, ranked, with your latest "Should I be worried?" answers, your shortcuts, D.C. weather and the at-a-glance counts.`,
@@ -198,6 +198,21 @@ Your client can tap **Got it** or **I have a question**. Replies are emailed to 
         content: `**People → Staff Directory** covers roughly 16,700 current congressional staffers, with email addresses for most. Search by name, office, title or issue ("legislative director", "veterans"), then email directly or search LinkedIn from the staff card.
 
 Tip: pin **Staff Directory** to Today with **Shortcuts → Customize**.`,
+      },
+      {
+        slug: "finding-reporters",
+        title: "Finding reporters and broadcasters",
+        summary: "The Media Directory, what's in it, and what isn't.",
+        content: `**People → Media Directory** lists reporters and broadcasters by what they've covered. Search a topic ("veterans housing"), a name or an outlet.
+
+- Every name comes with dated stories you can open.
+- **Sections they've filed in** comes from the outlet's own web addresses. It's past work, not an official beat.
+- Each outlet's public contact page is linked. We don't list anyone's personal details.
+- The order is most recent story first. It isn't a ranking.
+
+It covers the outlets in your news feed plus a short list of national broadcasters, so someone missing here may still cover your issue.
+
+In **Strategy**, ask "Which reporters cover…?", or look under **Who has reported on this** on the map for a bill, a member, a hearing or a release. Casework maps don't have it. A research project has the same lookup.`,
       },
       {
         slug: "tracking-bills",

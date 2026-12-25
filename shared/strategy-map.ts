@@ -3,7 +3,7 @@
 // Everything here is fixed rules (no model call), shared by the page (which
 // screens an objective before sending it) and the server (which screens again).
 
-export type MapIntent = "introduction" | "information" | "event" | "prepare" | "release";
+export type MapIntent = "introduction" | "information" | "event" | "prepare" | "release" | "media";
 
 export const INTENT_LABELS: Record<MapIntent, string> = {
   introduction: "Get an introduction",
@@ -11,6 +11,7 @@ export const INTENT_LABELS: Record<MapIntent, string> = {
   event: "Track an event",
   prepare: "Prepare a meeting or memo",
   release: "Share a public release",
+  media: "Find who reports on it",
 };
 
 /**
@@ -86,6 +87,10 @@ export type StrategyMap = {
   contacts?: OfficeList;
   /** Things the objective asked for that this feature does not do. */
   limits: string[];
+  /** Words to open the Media Directory on. For a bill number alone, words from the bill's title. */
+  mediaTopic?: string;
+  /** Who has reported on the topic, beside the other kinds of map. Never part of a saved route. */
+  reporters?: { status: "found" | "missing" | "unavailable"; total: number; records: EvidenceRecord[] };
   checkedAt: string;
 };
 
@@ -150,10 +155,35 @@ export function screenObjective(raw: string): string | null {
 
 // ── Reading the objective ───────────────────────────────────────────────────
 
+const MEDIA_PEOPLE = "(?:reporters?|journalists?|correspondents?|(?:news|tv|television|radio|broadcast) (?:anchors?|hosts?)|anchors|broadcasters|(?:media|press|newsroom) contacts?|bylines?)";
+/** "Who covers the cost of…" asks who pays, not who reports. */
+const NOT_PAYING = "(?!.{0,24}\\bcover(?:s|ed|ing)? (?:(?:the|these|those|any|its|their|full|total|extra|remaining|added) ){0,3}(?:costs?|expenses?|premiums?|fees?|co-?pays?|deductibles?|shortfall|price|tab)\\b)";
+const MEDIA_ASK = new RegExp(`\\b${MEDIA_PEOPLE}\\b|\\bwho${NOT_PAYING}(?:'s| is| has|'ve| have)? (?:been )?(?:reports?|reported|reporting|covers?|covered|covering|writes?|writing|written) (?:on|about|\\w+)`, "i");
+const MEDIA_WORDS = new RegExp(`\\b(?:${MEDIA_PEOPLE}|reports?|reported|reporting|covers|covered|covering|cover|writes?|writing|written|coverage(?= (?:of|on|about)\\b)|broadcast(?= (?:journalists?|reporters?|news|media))|news outlets?)\\b`, "gi");
+
+/** "Who should we contact in the media", "the best contact for press coverage": the press, not Congress. */
+const MEDIA_REACH = /\b(?:contact|call|ask|approach)\b.{0,12}\b(?:in|at|for)\s+(?:the\s+)?(?:(?:local|national|news|tv|trade)\s+)?(?:media|press|news(?:papers?|rooms?)?|outlets?)\b(?!\s+(?:office|secretary|team|staff|release|bill|act)\b)/i;
+
+/** Asking to be shown reporters, not just mentioning them ("a memo for reporters"). */
+const MEDIA_FIND = new RegExp(
+  `\\b(?:which|what|find|list|identify|show|need|get|looking for)\\s+(?:(?:me|us|of|the|any|some|all|national|local|tv|television|news)\\s+){0,3}${MEDIA_PEOPLE}\\b|(?<!\\b(?:for|to|with|brief|tell)\\s+(?:the\\s+)?)\\b${MEDIA_PEOPLE}\\s+(?:who |that )?(?:have )?(?:cover|report|writ)|\\bwho${NOT_PAYING}(?:'s| is| has|'ve| have)? (?:been )?(?:reports?|reported|reporting|covers?|covered|covering) (?:on|about|\\w+)`,
+  "i",
+);
+
+/** The request itself, up to "about": what follows is its subject ("credit reports", "reporters' access"). */
+const splitRequest = (text: string): [string, string] => {
+  const m = text.match(/\b(?:about|regarding|concerning)\b/i);
+  return m ? [text.slice(0, m.index! + m[0].length), text.slice(m.index! + m[0].length)] : [text, ""];
+};
+
 export function readIntent(text: string): MapIntent {
   const t = text.toLowerCase();
+  if (MEDIA_FIND.test(t)) return "media";
   if (/\b(prepare|prep|memo|background(?:er)?|talking points|briefing (?:book|paper|note)|research for)\b/.test(t)) return "prepare";
   if (/\b((?:press|news|public|media) (?:release|statement|announcement|advisory)s?|published (?:release|statement|announcement|report))\b/.test(t)) return "release";
+  if (MEDIA_ASK.test(splitRequest(t)[0]) || MEDIA_REACH.test(splitRequest(t)[0])) return "media";
+  // "Get me introduced to Sen. Smith" is a request; "bills introduced to help veterans" is not.
+  if (/\b(?:get(?:ting)? (?:me |us )?|(?:want|like|need|hope|hoping|ask(?:ing)?) to be )introduced to\b|\bintroduced to (?:sen|rep|senator|representative|congress(?:man|woman|member))\b/.test(t)) return "introduction";
   if (/\b(introduc(?:tions?|tory|ing|es?(?! (?:a |an |the |new )?(?:bill|act|legislation|resolution)))|meet(?:ing)?s? with|(?:request|get|set up|schedule|arrange) (?:a |an |the )?(?:\w+ )?(?:meeting|call|intro)|reach(?: out)?|connect(?:ion)? (?:with|to)|get in front of|talk (?:to|with)|warm path)\b/.test(t)) return "introduction";
   // "Which offices are working on…" asks for people in Congress, not for a bill's status.
   if (/\bwhich\b.{0,24}\b(?:offices?|members?|lawmakers?|senators?|representatives?|sponsors?)\b|\bwhat\b.{0,24}\b(?:offices|members|lawmakers|senators|representatives|sponsors)\b(?! of the public)|\bwho\b.{0,24}\b(?:sponsor(?:s|ed|ing)?|introduced|in congress)\b/.test(t)) return "introduction";
@@ -200,15 +230,21 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /**
  * The subject of the objective, as plain words: the only part sent to
  * Congress.gov and GovInfo. `privateNames` (the firm, its clients, its
- * contacts, and any member named) are taken out first.
+ * contacts, and any member named) are taken out first, and only then the words
+ * about reporting: the other way round, "Acme Reports" would leave "Acme" behind.
  */
-export function readTopic(text: string, privateNames: string[] = []): string[] {
+export function readTopic(text: string, privateNames: string[] = [], dropMediaWords = false): string[] {
   const plain = (s: string) => s.replace(/[\u2018\u2019]/g, "'").trim();
   let t = plain(text).replace(BILL_REF, " ");
   for (const name of [...privateNames].sort((a, b) => b.length - a.length)) {
     // Extra spaces, or a hyphen for a space, must not let a name through.
     const parts = plain(name).split(/[\s-]+/).filter(Boolean).map(escapeRe);
     if (plain(name).length >= 2) t = t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${parts.join("[\\s-]+")}(?![\\p{L}\\p{N}])`, "giu"), " ");
+  }
+  // "Which reporters cover rural broadband" → rural broadband.
+  if (dropMediaWords && (MEDIA_ASK.test(text) || MEDIA_REACH.test(text))) {
+    const [request, subject] = splitRequest(t);
+    t = request.replace(MEDIA_WORDS, " ") + (MEDIA_FIND.test(subject) ? subject.replace(MEDIA_WORDS, " ") : subject);
   }
   const wordsOf = (s: string) => {
     const seen = new Set<string>();
@@ -236,7 +272,8 @@ const stem = (w: string) => {
 function topicHits(topic: string[], text: string): { hits: number; total: number } {
   // Split like the text is, so "mental-health" matches "Mental Health".
   const words = Array.from(new Set(strongWords(topic).flatMap((w) => w.match(TOKEN) ?? []).map(stem)));
-  const tokens = (text.match(TOKEN) ?? []).map(stem);
+  // "Tim Kaine, D-Va." is Virginia. The department is always written "VA".
+  const tokens = (text.replace(/\bVa\b/g, " ").match(TOKEN) ?? []).map(stem);
   const hits = words.filter((w) => tokens.some((t) => t === w || (w.length >= 5 && t.startsWith(w)))).length;
   return { hits, total: words.length };
 }

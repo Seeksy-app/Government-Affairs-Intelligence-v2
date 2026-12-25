@@ -43,6 +43,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHeader, PageShell, SectionHeader, type HeaderStat } from "@/components/page-header";
+import { ProjectReporters } from "@/components/reporters-panel";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { friendlyError } from "@/lib/api-errors";
@@ -623,6 +624,16 @@ export default function MatterDetailPage() {
               </ul>
             )}
           </section>
+
+          {matter && (
+            <section className="rounded-xl border bg-card p-4 shadow-sm" aria-labelledby="reporters-heading">
+              <SectionHeader
+                title={<span id="reporters-heading">Who has reported on this</span>}
+                description="Bylines from the news you already collect. Nothing is sent to a news site."
+              />
+              <ProjectReporters key={matter.id} topic={matter.name} />
+            </section>
+          )}
         </div>
 
         <section

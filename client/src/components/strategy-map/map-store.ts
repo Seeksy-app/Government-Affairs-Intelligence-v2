@@ -73,7 +73,7 @@ const firmOf = (key: string) => {
   return firm === "none" ? null : firm;
 };
 
-/** The server gives each official source up to 20 seconds, twice. Past this, say so. */
+/** The server waits up to 20 seconds for the member list, 20 for the sources, and at most 8 more for saved news. Past this, say so. */
 const GIVE_UP_MS = 60_000;
 
 function explain(error: unknown): { text: string; again: boolean } {

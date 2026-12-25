@@ -8456,6 +8456,35 @@ Keep the response practical, actionable, and under 500 words.`;
     }
   });
 
+  // Media Directory: who reported on a topic, from this firm's own saved news
+  // stories. POST so the words don't land in the address or a log. Reads only.
+  app.post("/api/media/search", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = await getClientId(req);
+      if (!clientId) return res.status(403).json({ message: "Your account isn't linked to a firm yet." });
+      const { MEDIA_QUERY_MAX, OUTLETS } = await import("@shared/media-directory");
+      const parsed = z
+        .object({
+          query: z.string().trim().max(MEDIA_QUERY_MAX).default(""),
+          outlet: z.enum(Object.keys(OUTLETS) as [keyof typeof OUTLETS]).nullish(),
+          onAir: z.boolean().optional(),
+        })
+        .strict()
+        .safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: `Search for a topic, name or outlet in up to ${MEDIA_QUERY_MAX} characters.` });
+      const { screenObjective } = await import("@shared/strategy-map");
+      const blocked = screenObjective(parsed.data.query);
+      if (blocked) return res.status(422).json({ message: blocked });
+      const { searchMedia } = await import("./services/media-directory");
+      const result = await searchMedia(clientId, parsed.data);
+      res.setHeader("Cache-Control", "no-store");
+      res.json(result);
+    } catch (error: any) {
+      console.error("[media-directory] failed:", error?.message);
+      res.status(500).json({ message: "We couldn't load the directory just now. Try again in a moment." });
+    }
+  });
+
   // Casework: the congressional offices for one state. Takes a state and, if
   // chosen, a House member's public ID. Anything about the case is refused, so
   // it can't be sent here by mistake. Reads public pages only; saves nothing.

@@ -5,6 +5,7 @@
 import { and, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { db } from "../db";
 import { contacts, governmentPressReleases, governmentPressSources } from "@shared/schema";
+import { MEDIA_CHECKED, MEDIA_LIMITS, type MediaPerson } from "@shared/media-directory";
 import { trackedBillLabel, trackedBillUrl } from "@shared/bill-label";
 import {
   STAFF_HISTORY,
@@ -27,6 +28,7 @@ import {
 import { CongressAPI } from "./congress-api";
 import { getCommitteeMeetings, type CommitteeMeetingSummary } from "./committee-meetings";
 import { agencySlugsFor } from "./government-press-service";
+import { reportersOn } from "./media-directory";
 import { findOffices, SENATE_CONTACT_LIST, startOfficeLists } from "./office-directory";
 import { getOnboarding } from "./onboarding-service";
 
@@ -40,6 +42,8 @@ export class StrategyMapError extends Error {
 }
 
 const SOURCE_TIMEOUT_MS = 20_000;
+/** Only when it has to wait for a bill's title. The page gives up at 60 seconds. */
+const SAVED_NEWS_TIMEOUT_MS = 8_000;
 const RELEASE_DAYS = 90;
 const MAX_RECORDS = 3;
 
@@ -53,13 +57,13 @@ export function currentCongress(now = new Date()): number {
 type Loaded<T> = { ok: true; value: T } | { ok: false };
 
 /** A source that fails or hangs is reported as unavailable, never as empty. */
-async function load<T>(name: string, work: Promise<T>): Promise<Loaded<T>> {
+async function load<T>(name: string, work: Promise<T>, ms = SOURCE_TIMEOUT_MS): Promise<Loaded<T>> {
   let timer: NodeJS.Timeout | undefined;
   try {
     const value = await Promise.race([
       work,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("timed out")), SOURCE_TIMEOUT_MS);
+        timer = setTimeout(() => reject(new Error("timed out")), ms);
       }),
     ]);
     return { ok: true, value };
@@ -221,7 +225,7 @@ export async function buildStrategyMap(input: {
     ...setup.clients.map((c) => c.name),
     ...firmContacts.map((c) => `${c.firstName} ${c.lastName}`),
     ...members.flatMap((m) => [`${m.firstName} ${m.lastName}`, m.lastName, m.state].filter((n): n is string => !!n)),
-  ]);
+  ], true);
   const bill = billRef(objective);
   if (topic.length === 0 && !bill) {
     throw new StrategyMapError(422, "Add what it's about, such as a policy area or a bill number, so there is something to look up.");
@@ -231,6 +235,11 @@ export async function buildStrategyMap(input: {
   const sourceErrors = new Set<string>();
   // Every search sent out, so the page can say exactly what left the app.
   const asked = new Set<string>([search]);
+  // Once the sources are in (or given up on), nothing more may be sent.
+  let closed = false;
+  // The firm's own saved stories: no outside source sees this. Read beside the
+  // official sources, so it adds no wait of its own.
+  const early = topic.length ? load("saved news", reportersOn(clientId, topic)) : null;
   const [bills, meetings, releases, official, ownBills] = await Promise.all([
     load(
       "bills",
@@ -243,7 +252,7 @@ export async function buildStrategyMap(input: {
         let list = await ask(search);
         // "permitting reform": every other bill is a "reform", so look again for the subject alone.
         const subject = strongWords(topic).join(" ");
-        if (!bill && subject !== search && !list.some((b) => onTopic(topic, b))) list = oneEach([...list, ...(await ask(subject))]);
+        if (!closed && !bill && subject !== search && !list.some((b) => onTopic(topic, b))) list = oneEach([...list, ...(await ask(subject))]);
         // Nothing came back and a source failed: unknown, not empty.
         if (list.length === 0 && sourceErrors.size > 0) throw new Error(`${Array.from(sourceErrors).join(", ")} failed`);
         return list;
@@ -267,6 +276,8 @@ export async function buildStrategyMap(input: {
       : Promise.resolve<Loaded<SponsoredBill[]>>({ ok: true, value: [] }),
   ]);
 
+  closed = true;
+
   const byTitle = !bills.ok
     ? []
     : bill
@@ -285,6 +296,7 @@ export async function buildStrategyMap(input: {
   const matchedBills = loose ? partly : byTitle;
   // Only a bill number was given: its own title says what to look for elsewhere.
   const words = topic.length ? topic : readTopic(matchedBills[0]?.title ?? "");
+  const press = await (early ?? load("saved news", reportersOn(clientId, words), SAVED_NEWS_TIMEOUT_MS));
   // A partly failed search can show what it found, but not that nothing exists.
   const billsComplete = bills.ok && sourceErrors.size === 0;
   const searched = `Official sources were searched only for ${Array.from(asked).map((q) => `"${q}"`).join(" and ")}.`;
@@ -607,8 +619,38 @@ export async function buildStrategyMap(input: {
     "Staff job history is switched off until we confirm the right to keep and show it. Even then, a shared employer would only be a possible overlap, not proof that two people know each other.",
   );
 
+  // ── Who reports on it ───────────────────────────────────────────────────
+  const byline = (p: MediaPerson): EvidenceRecord => ({
+    title: p.stories[0].title,
+    detail: `${p.name}, ${[p.role ? [p.role.title, p.role.program].filter(Boolean).join(", ") : null, p.outlet].filter(Boolean).join(" · ")}`,
+    source: p.stories[0].outlet,
+    url: p.stories[0].url,
+    date: p.stories[0].date,
+    dateLabel: p.onAir ? "Aired or published" : "Published",
+  });
+  const reported = press.ok ? press.value : [];
+  const printed = reported.filter((p) => !p.onAir);
+  const aired = reported.filter((p) => p.onAir);
+  const pressNode = (id: string, title: string, list: MediaPerson[], one: string): MapNode => {
+    if (!press.ok) return node(id, title, "Source unavailable", "unavailable", `Your saved news stories ${DOWN}`);
+    if (words.length === 0) return noTitle(id, title);
+    if (list.length === 0) return node(id, title, "None found", "missing", `No ${one} on the stories we collect matches ${about}. That isn't proof nobody covers it.`);
+    return node(id, title, plural(list.length, "person", "people"), "found", "Most recent story first. This is past work, not a current beat or a ranking.", list.slice(0, MAX_RECORDS).map(byline));
+  };
+  const newsroomNode = (id: string, list: MediaPerson[]): MapNode => {
+    const pages = list.slice(0, MAX_RECORDS).map((p) => p.contact).filter((c, i, all) => all.findIndex((x) => x.url === c.url) === i);
+    return node(
+      id,
+      "Newsroom contact",
+      pages.length ? "Outlet's own page" : "No outlet yet",
+      "reference",
+      pages.length ? "Each outlet's public contact page. We don't list or guess a reporter's own details." : "Once you have an outlet, use the contact page on its own site.",
+      pages.map((c) => ({ title: c.label, url: c.url, source: "Official outlet page", date: MEDIA_CHECKED, dateLabel: "Page checked" })),
+    );
+  };
+
   // ── Routes ──────────────────────────────────────────────────────────────
-  const legislation = (id: "A" | "B"): MapRoute => ({
+  const legislation = (id: "A" | "B" | "C"): MapRoute => ({
     id,
     name: "Legislative record",
     linkLabel: "Official record",
@@ -765,9 +807,35 @@ export async function buildStrategyMap(input: {
         publicEvent("C", "Public event"),
       ],
     }),
+    media: () => ({
+      goal: answer("The right reporter or program", "Confirm before you reach out", "Read their recent work first, then check the outlet's own page. People change beats and jobs."),
+      routes: [
+        {
+          id: "A",
+          name: "Reporters on this topic",
+          linkLabel: "Dated bylines",
+          nodes: [pressNode("A1", "Recent bylines", printed, "byline"), newsroomNode("A2", printed)],
+          uncertainty: "A byline doesn't show that someone still covers this, or that they know you or an office you work with.",
+          nextAction: printed.length ? "Read their latest story, then use the outlet's contact page." : "Try wider words, or search the Media Directory by outlet.",
+        },
+        {
+          id: "B",
+          name: "On air",
+          linkLabel: "Dated programs",
+          nodes: [pressNode("B1", "Hosts and correspondents", aired, "program segment"), newsroomNode("B2", aired)],
+          uncertainty: "We check a short list of national programs, not local stations or every show.",
+          nextAction: aired.length ? "Watch or read the segment, then use the program's contact page." : "Browse the on-air list in the Media Directory.",
+        },
+        legislation("C"),
+      ],
+    }),
   };
 
   const { goal, routes } = plans[intent]();
+  const reporters: StrategyMap["reporters"] =
+    intent === "media" || words.length === 0
+      ? undefined
+      : { status: !press.ok ? "unavailable" : reported.length ? "found" : "missing", total: reported.length, records: reported.slice(0, MAX_RECORDS).map(byline) };
   return {
     objective,
     intent,
@@ -786,7 +854,9 @@ export async function buildStrategyMap(input: {
     goal,
     routes,
     ...(contactList ? { contacts: contactList } : {}),
-    limits: limitsFor(objective),
+    limits: intent === "media" ? [...limitsFor(objective), MEDIA_LIMITS] : limitsFor(objective),
+    mediaTopic: words.join(" "),
+    reporters,
     checkedAt: new Date().toISOString(),
   };
 }
