@@ -11,6 +11,34 @@ const { chromium } = require("playwright"),
     });
     page.setDefaultTimeout(12000);
     page.on("pageerror", (e) => console.log(e.message.slice(0, 120)));
+    const photos = require("../../client/src/lib/editorial.json");
+    for (const a of photos) {
+      assert(/^https:\/\/commons.wikimedia.org\/wiki\/File:/.test(a.url));
+      assert(
+        a.author && /^(Public domain|CC0|CC BY(-SA)? [234].0)$/.test(a.license),
+      );
+      assert(require("fs").existsSync("client/public" + a.src));
+    }
+    const host = {
+      id: "anchor",
+      name: "Margaret Brennan",
+      outlet: "CBS News",
+      outletKey: "cbs",
+      onAir: true,
+      role: {
+        title: "Moderator",
+        program: "Face the Nation",
+        url: "https://www.cbsnews.com/team/margaret-brennan/",
+      },
+      stories: [],
+      sections: [],
+      carriedBy: [],
+      total: 0,
+      contact: {
+        label: "Official page",
+        url: "https://www.cbsnews.com/team/margaret-brennan/",
+      },
+    };
     const person = {
       id: "fixture",
       name: "Maya Reed",
@@ -43,11 +71,11 @@ const { chromium } = require("playwright"),
           clients: [],
         },
         "/api/media/search": {
-          people: firm === "one" ? [person] : [],
+          people: firm === "one" ? [person, host] : [],
           outlets: [],
           stories: 3,
           days: 90,
-          total: firm === "one" ? 1 : 0,
+          total: firm === "one" ? 2 : 0,
           newest: "2026-03-14",
         },
         "/api/government-press/releases": {
@@ -73,12 +101,59 @@ const { chromium } = require("playwright"),
       await search.fill("housing");
       await search.press("Enter");
       await page.waitForTimeout(300);
-      const open = page.getByRole("button", { name: /View profile/ });
+      const open = page.getByRole("button", { name: /View profile for Maya/ });
+      const anchor = page.getByRole("button", {
+        name: /View profile for Margaret/,
+      });
+      for (const [label, width] of [
+        ["desktop", 1500],
+        ["mobile", 390],
+        ["dark", 1300],
+      ]) {
+        await page.setViewportSize({ width, height: 1000 });
+        await page
+          .locator("html")
+          .evaluate((e, d) => e.classList.toggle("dark", d), label === "dark");
+        await anchor.scrollIntoViewIfNeeded();
+        await page
+          .locator('[data-person="anchor"] img')
+          .evaluate((e) => e.decode());
+        await page
+          .locator('[data-person="fixture"] img')
+          .first()
+          .evaluate((e) => e.decode());
+        assert(
+          await page
+            .locator("body")
+            .evaluate((e) => e.scrollWidth <= e.clientWidth + 1),
+        );
+        await page
+          .locator('[data-person="fixture"]')
+          .locator("..")
+          .screenshot({ path: "/tmp/directory-" + label + ".png" });
+        await anchor.click();
+        await page.locator(".by-monogram img").evaluate((e) => e.decode());
+        await page
+          .locator(".by-top")
+          .screenshot({ path: "/tmp/anchor-" + label + ".png" });
+        await page.goBack();
+      }
+      await page.locator("html").evaluate((e) => e.classList.remove("dark"));
+      await page.route("**/editorial/1.jpg", (r) => r.abort());
+      await anchor.click();
+      await page.locator(".by-monogram").waitFor();
+      await page.locator(".by-monogram img").waitFor({ state: "detached" });
+      assert.equal(await page.locator(".by-monogram").innerText(), "MB");
+      await page.goBack();
       await open.focus();
       await page.keyboard.press("Enter");
       await page.locator(".by-graph").waitFor();
       assert.equal(await page.locator(".by-record").count(), 3);
       await page.locator(".byline h1").click();
+      await page
+        .locator(".by-stories img")
+        .first()
+        .evaluate((e) => e.decode());
       assert.equal(
         await page.locator(".by-actions a").getAttribute("href"),
         person.contact.url,
@@ -99,12 +174,10 @@ const { chromium } = require("playwright"),
             .locator(".byline")
             .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
         );
-        await page
-          .locator(".byline")
-          .screenshot({
-            path: "/tmp/byline-" + label + ".png",
-            animations: "disabled",
-          });
+        await page.locator(".byline").screenshot({
+          path: "/tmp/byline-" + label + ".png",
+          animations: "disabled",
+        });
       }
       await page.getByRole("button", { name: "Budget", exact: true }).click();
       assert.equal(await page.locator(".by-record").count(), 1);

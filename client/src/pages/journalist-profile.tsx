@@ -1,3 +1,4 @@
+import { Portrait, StoryPhoto, Credits } from "./media-photos";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -109,13 +110,7 @@ export function JournalistProfile({ person: p }: { person: MediaPerson }) {
     <article className="byline">
       <div className="by-top">
         <header>
-          <div className="by-monogram" aria-hidden>
-            {p.name
-              .split(/\s+/)
-              .filter((_, i, a) => !i || i === a.length - 1)
-              .map((w) => w[0])
-              .join("")}
-          </div>
+          <Portrait p={p} large />
           <div>
             <h1 tabIndex={-1} ref={heading}>
               {p.name}
@@ -172,9 +167,9 @@ export function JournalistProfile({ person: p }: { person: MediaPerson }) {
               const Icon = [Building2, Landmark, Mic][i % 3];
               return (
                 <Out key={s.url} href={s.url}>
-                  <span aria-hidden>
+                  <StoryPhoto title={s.title}>
                     <Icon strokeWidth={1.1} size={54} />
-                  </span>
+                  </StoryPhoto>
                   <b>{s.title}</b>
                   <small>
                     {s.outlet} · {mediaDate(s.date)}
@@ -247,6 +242,7 @@ export function JournalistProfile({ person: p }: { person: MediaPerson }) {
           </Out>
         </section>
       )}
+      <Credits p={p} titles={stories.map((s) => s.title)} />
     </article>
   );
 }
