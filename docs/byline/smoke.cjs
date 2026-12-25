@@ -13,7 +13,14 @@ const { chromium } = require("playwright"),
     page.on("pageerror", (e) => console.log(e.message.slice(0, 120)));
     const photos = require("../../client/src/lib/editorial.json");
     for (const a of photos) {
-      assert(/^https:\/\/commons.wikimedia.org\/wiki\/File:/.test(a.url));
+      assert(
+        [
+          "commons.wikimedia.org",
+          "www.flickr.com",
+          "www.dvidshub.net",
+        ].includes(new URL(a.url).hostname) &&
+          new URL(a.url).protocol === "https:",
+      );
       assert(
         a.author && /^(Public domain|CC0|CC BY(-SA)? [234].0)$/.test(a.license),
       );
@@ -39,6 +46,22 @@ const { chromium } = require("playwright"),
         url: "https://www.cbsnews.com/team/margaret-brennan/",
       },
     };
+    const additions = photos
+      .filter((a) =>
+        ["Geoff Bennett", "Quil Lawrence", "Terry Gerton"].includes(a.name),
+      )
+      .map((a) => ({
+        ...host,
+        id: a.outlet + ":" + a.name.toLowerCase(),
+        name: a.name,
+        outletKey: a.outlet,
+        outlet: { pbs: "PBS News", npr: "NPR", fnn: "Federal News Network" }[
+          a.outlet
+        ],
+        role: { title: "Broadcaster", url: a.official },
+        contact: { label: "Official page", url: a.official },
+      }));
+    assert.equal(additions.length, 3);
     const person = {
       id: "fixture",
       name: "Maya Reed",
@@ -109,7 +132,7 @@ const { chromium } = require("playwright"),
           clients: [],
         },
         "/api/media/search": {
-          people: firm === "one" ? [person, host] : [],
+          people: firm === "one" ? [person, host, ...additions] : [],
           outlets: [],
           stories: 3,
           days: 90,
@@ -135,6 +158,28 @@ const { chromium } = require("playwright"),
     });
     try {
       await page.goto("http://127.0.0.1:5189/media");
+      for (const p of additions) {
+        const card = page.locator('[data-person="' + p.id + '"]');
+        const img = card.locator("img");
+        await card.scrollIntoViewIfNeeded();
+        await img.evaluate((e) => e.decode());
+        assert.equal(
+          await img.getAttribute("src"),
+          photos.find((a) => a.name === p.name).src,
+        );
+        await card.getByRole("button", { name: /View profile/ }).click();
+        await page.locator(".by-monogram img").evaluate((e) => e.decode());
+        await page.getByText("Photo credits", { exact: true }).click();
+        assert(
+          (await page.locator(".byline details").innerText()).includes(
+            photos.find((a) => a.name === p.name).author,
+          ),
+        );
+        await page
+          .locator(".byline")
+          .screenshot({ path: "docs/portrait-review/" + p.outlet + ".png" });
+        await page.goBack();
+      }
       const search = page.getByLabel("Search the Media Directory");
       await search.fill("housing");
       await search.press("Enter");

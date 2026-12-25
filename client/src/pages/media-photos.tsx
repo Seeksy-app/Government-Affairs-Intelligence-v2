@@ -1,16 +1,10 @@
+import { approvedPortrait } from "../lib/portrait-match";
 import { useState } from "react";
 import type { MediaPerson } from "@shared/media-directory";
 import photos from "../lib/editorial.json";
 
 type Photo = (typeof photos)[number];
-const portrait = (p: MediaPerson) =>
-  photos.find(
-    (a) =>
-      a.official &&
-      a.official === p.role?.url &&
-      a.name === p.name &&
-      a.outlet === p.outletKey,
-  );
+const portrait = (p: MediaPerson) => approvedPortrait(p);
 const topics: [RegExp, string][] = [
   [/\bSupreme Court\b/i, "22"],
   [/\bVietnam Veterans Memorial\b/i, "23"],
@@ -127,8 +121,14 @@ export function Credits({ p, titles }: { p: MediaPerson; titles: string[] }) {
           </a>
         </div>
       ))}
-      Wikimedia Commons · Resized and cropped under the same terms. Story images
-      illustrate topics only.
+      {items.some((a) => a.url.startsWith("https://www.dvidshub.net/")) && (
+        <p>
+          The appearance of U.S. Department of War (DoW) visual information does
+          not imply or constitute DoW endorsement.
+        </p>
+      )}
+      Resized and cropped under the same terms. Story images illustrate topics
+      only.
     </details>
   );
 }

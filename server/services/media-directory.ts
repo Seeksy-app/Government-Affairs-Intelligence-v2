@@ -188,3 +188,14 @@ export async function resolveMediaCitation(clientId:string, personId:string, url
   if(story)return {title:story.title, author:p.name, outlet:OUTLETS[story.from].name, date:story.date.slice(0,10)};
   if(p.role?.url===url)return {title:p.name+" — "+p.role.title,author:p.name,outlet:OUTLETS[p.outletKey].name,date:null};
 }
+
+// Offline coverage audit only. Same firm boundary as search, before search filters,
+// pagination and topic ranking. Never expose a second unscoped search endpoint.
+export async function portraitRoster(clientId: string) {
+  if (!clientId.trim()) throw Error("A firm is required");
+  const { people } = await directory(clientId);
+  return people.flatMap(p => {
+    const keys = OUTLETS[p.outletKey].group ? Array.from(p.ranIn) : [p.outletKey];
+    return keys.map(outletKey => ({ name: p.name, outletKey, role: p.role }));
+  });
+}
