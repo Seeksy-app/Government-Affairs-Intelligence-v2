@@ -1,3 +1,4 @@
+import { Appearance, CapitolMark, SidebarFoot } from "./landmarks";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -250,8 +251,10 @@ function PageLinks({ pages, location, onNavigate }: { pages: NavPage[]; location
 // The account menu (top right): Settings, Sources and Security, then Log out.
 export function UserMenu({ side = "bottom" }: { side?: "right" | "top" | "bottom" }) {
   const { user, logout, initials, displayName, roleLabel, workspaceName, isClientView } = useNavModel();
+  const [appearance, setAppearance] = useState(false);
   const pages = isClientView ? SETTINGS_ITEM.pages : [page("Settings", "/admin/settings", Settings, "admin-settings")];
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
@@ -275,6 +278,7 @@ export function UserMenu({ side = "bottom" }: { side?: "right" | "top" | "bottom
           </p>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        {user?.id && <DropdownMenuItem onSelect={() => setAppearance(true)}><Settings className="mr-2 h-4 w-4" />Appearance</DropdownMenuItem>}
         {pages.map((p) => (
           <DropdownMenuItem key={p.url} asChild>
             <Link href={p.url} data-testid={`menu-${p.tourId}`}>
@@ -290,6 +294,8 @@ export function UserMenu({ side = "bottom" }: { side?: "right" | "top" | "bottom
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    {appearance && user?.id && <Appearance key={user.id} id={String(user.id)} close={() => setAppearance(false)} />}
+    </>
   );
 }
 
@@ -303,10 +309,10 @@ export function Breadcrumb() {
   const { group, item, page: current } = here;
   const parts = [group.label, item.label, ...(item.pages.length > 1 ? [current.title] : [])].filter((p, i, a) => p !== a[i - 1]);
   return (
-    <nav aria-label="Breadcrumb" className="shrink-0 max-[760px]:hidden">
-      <ol className="flex items-center gap-2 whitespace-nowrap text-[14px] text-muted-foreground">
+    <nav aria-label="Breadcrumb" className="min-w-0 truncate max-[980px]:hidden">
+      <ol className="flex items-center gap-2 whitespace-nowrap text-[14px] text-slate-300">
         {parts.map((p, i) => (
-          <li key={p} className={i === parts.length - 1 ? "font-semibold text-foreground" : "flex items-center gap-2"}>
+          <li key={p} className={i === parts.length - 1 ? "truncate font-semibold text-white" : "flex items-center gap-2"}>
             {p}
             {i < parts.length - 1 && <span aria-hidden>/</span>}
           </li>
@@ -338,9 +344,9 @@ function NavRow({
   children?: ReactNode;
 }) {
   const hasMenu = item.pages.length > 1;
-  const className = `flex w-full items-center gap-2.5 rounded-[5px] px-2.5 py-[9px] text-left text-[14px] leading-5 transition-colors max-[760px]:justify-center max-[760px]:px-1.5 max-[760px]:py-3 ${
+  const className = `flex w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white items-center gap-2.5 rounded-[5px] px-2.5 py-[9px] text-left text-[14px] leading-5 transition-colors max-[760px]:justify-center max-[760px]:px-1.5 max-[760px]:py-3 ${
     current
-      ? "bg-[#2b4b66] font-semibold text-white shadow-[inset_3px_0_#64bce5]"
+      ? "bg-gradient-to-r from-[#e6bd69] to-[#f8e1a1] font-semibold text-[#081927]"
       : menuOpen
         ? "bg-[#233b55] text-white"
         : "text-[#c4d1df] hover:bg-[#233b55] hover:text-white"
@@ -404,7 +410,7 @@ function NavRow({
 
 export function AppNav() {
   const [location] = useLocation();
-  const { groups, isClientView, workspaceName } = useNavModel();
+  const { groups, isClientView, workspaceName, user } = useNavModel();
   const counts = useFeedCounts(isClientView);
   const [menu, setMenu] = useState<string | null>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -435,23 +441,22 @@ export function AppNav() {
     <nav
       ref={navRef}
       aria-label="Main"
-      className="ga-ui relative z-40 flex h-full w-[208px] shrink-0 flex-col border-r border-transparent bg-[#14263e] text-[#c4d1df] dark:border-white/10 dark:bg-[#0c1828] max-[1100px]:w-[180px] max-[760px]:w-[62px]"
+      className="ga-ui relative z-40 flex h-full w-[208px] shrink-0 flex-col bg-[#091927] text-[#dbe6ee] max-[1100px]:w-[180px] max-[760px]:w-[62px]"
     >
       <Link
         href={isClientView ? "/dashboard" : "/admin"}
         aria-label="GovernmentAffairs.io home"
-        className="mx-4 mb-[22px] mt-6 flex items-center gap-2.5 rounded-md text-white max-[760px]:mx-auto max-[760px]:mb-3 max-[760px]:mt-[15px]"
+        className="flex h-[69px] shrink-0 items-center justify-center gap-1.5 border-b border-white/10 rounded-md text-white max-[760px]:mx-auto max-[760px]:h-[58px]"
       >
-        <GaMark size={34} inverted />
-        <span className="text-[14px] font-bold leading-[1.3] tracking-[-0.3px] max-[760px]:hidden">
-          Government
-          <br />
-          Affairs
+        <CapitolMark />
+        <span className="font-[Georgia,serif] text-[15px] font-bold tracking-[-0.6px] max-[1100px]:text-[13px] max-[760px]:hidden">
+          GovernmentAffairs.io
+          <span className="block font-sans whitespace-nowrap text-[5.8px] font-semibold uppercase tracking-[0.2px] text-[#d9e1eb] max-[1100px]:text-[5px] max-[1100px]:tracking-normal">Government Affairs Research Workspace</span>
         </span>
       </Link>
 
       {workspaceName && (
-        <div className="mx-3.5 mb-3 rounded-md border border-[#43546a] px-2.5 py-[9px] text-[12px] text-[#e7edf3] max-[760px]:hidden" data-testid="nav-practice">
+        <div className="mx-3.5 my-3 max-h-[18vh] overflow-auto rounded-md border border-[#43546a] px-2.5 py-[9px] text-[12px] text-[#e7edf3] max-[760px]:hidden" data-testid="nav-practice">
           {isClientView ? "Your practice" : "Signed in to"}
           <b className="block break-words text-[13px] leading-snug text-white">{workspaceName}</b>
         </div>
@@ -495,6 +500,7 @@ export function AppNav() {
             </ul>
           </div>
         ))}
+        <SidebarFoot id={String(user?.id ?? "")} />
       </div>
     </nav>
   );

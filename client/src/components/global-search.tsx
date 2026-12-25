@@ -129,12 +129,12 @@ export function GlobalSearch() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex h-10 w-full max-w-2xl items-center gap-2 rounded-md border bg-background px-3 text-sm text-muted-foreground hover:bg-muted/60 transition-colors"
+        className="flex h-10 w-full items-center gap-2 rounded-md border border-white/30 bg-white/[0.08] px-3 text-sm text-slate-100 hover:bg-white/15 transition-colors"
         data-testid="button-global-search"
       >
         <Search className="h-4 w-4 shrink-0" />
         <span className="flex-1 truncate text-left">Search bills, staff, contacts…</span>
-        <kbd className="hidden sm:inline-flex h-5 items-center gap-0.5 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium">
+        <kbd className="hidden sm:inline-flex h-5 items-center gap-0.5 rounded border border-white/20 bg-white/10 px-1.5 font-mono text-[10px] font-medium">
           ⌘K
         </kbd>
       </button>

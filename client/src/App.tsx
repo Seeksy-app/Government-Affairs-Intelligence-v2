@@ -289,11 +289,11 @@ function AuthenticatedLayout() {
               </div>
             </div>
           )}
-          <header className="ga-ui flex h-[69px] shrink-0 items-center gap-3 border-b bg-card px-[30px] text-foreground max-[1100px]:px-[22px] max-[760px]:h-[58px] max-[760px]:gap-2 max-[760px]:px-3">
+          <header className="ga-ui flex h-[69px] shrink-0 items-center gap-3 border-b border-white/10 bg-[#091927] px-[30px] text-white [&_button:focus-visible]:ring-amber-200 max-[1100px]:px-[22px] max-[760px]:h-[58px] max-[760px]:gap-2 max-[760px]:px-3">
             <Button
               variant="ghost"
               size="icon"
-              className="shrink-0 text-muted-foreground min-[761px]:hidden"
+              className="shrink-0 text-white min-[761px]:hidden"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open menu"
               data-testid="button-sidebar-toggle"
@@ -301,18 +301,18 @@ function AuthenticatedLayout() {
               <Menu className="h-5 w-5" />
             </Button>
             <Breadcrumb />
-            <div className="ml-auto w-full min-w-0 max-w-[480px]">
+            <div className="mx-auto min-w-0 flex-1 max-w-[850px]">
               <GlobalSearch />
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               {/* Below 1024px GlobalAIChat shows its own button. */}
               <Button
                 variant="outline"
-                className="hidden text-[13px] lg:inline-flex"
+                className="hidden border-white/30 bg-white/5 text-[13px] text-white lg:inline-flex"
                 onClick={() => openAIChat()}
                 data-testid="topnav-research-assistant"
               >
-                <MessageSquareText className="text-primary" />
+                <MessageSquareText className="text-amber-200" />
                 Research assistant
               </Button>
               <GlobalAIChat />
