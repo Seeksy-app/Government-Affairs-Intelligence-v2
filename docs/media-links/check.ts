@@ -1,3 +1,5 @@
+import { portraitRoster } from "../../server/services/media-directory";
+import { approvedPortrait } from "../../client/src/lib/portrait-match";
 // Run via check.sh against its private temporary PostgreSQL cluster only.
 import assert from "node:assert/strict";
 import { sql } from "drizzle-orm";
@@ -14,6 +16,11 @@ async function main() {
  insert into news_articles values ('one','Example headline','Never copy','The Hill','Maya Reed','https://thehill.com/policy/example/?utm_source=test#top',now());
  `),
   );
+  const roster = await portraitRoster("one");
+  assert.equal(roster.filter((p) => approvedPortrait(p)).length, 19);
+  assert(roster.some((p) => p.name === "Maya Reed"));
+  assert(!(await portraitRoster("two")).some((p) => p.name === "Maya Reed"));
+  await assert.rejects(portraitRoster(""));
   const body = {
     personId: "hill:maya reed",
     url: "https://thehill.com/policy/example/?utm_source=test#top",

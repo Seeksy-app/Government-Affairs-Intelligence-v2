@@ -214,5 +214,35 @@
     "terms": "https://commons.wikimedia.org/wiki/File:Liz_Landers_July_2021_%28cropped%29.jpg",
     "outlet": "pbs",
     "official": "https://www.pbs.org/newshour/author/liz-landers"
+  },
+  {
+    "name": "Geoff Bennett",
+    "src": "/editorial/7.jpg",
+    "author": "Nbf2926",
+    "license": "CC BY-SA 4.0",
+    "url": "https://commons.wikimedia.org/wiki/File:Geoff_Bennett_8220665.jpg",
+    "terms": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "outlet": "pbs",
+    "official": "https://www.pbs.org/newshour/author/geoff-bennett"
+  },
+  {
+    "name": "Quil Lawrence",
+    "src": "/editorial/17.jpg",
+    "author": "Association of Independents in Radio, “NPR Baghdad Bureau Chief” (archive)",
+    "license": "CC BY 2.0",
+    "url": "https://www.flickr.com/photos/22938259@N06/4500358183",
+    "terms": "https://creativecommons.org/licenses/by/2.0/",
+    "outlet": "npr",
+    "official": "https://www.npr.org/people/105678418/quil-lawrence"
+  },
+  {
+    "name": "Terry Gerton",
+    "src": "/editorial/18.jpg",
+    "author": "Jason Chudy via DVIDS (2010 archive)",
+    "license": "Public domain",
+    "url": "https://www.dvidshub.net/image/342280/amc-executive-deputy-visits-asg-qatar",
+    "terms": "https://www.dvidshub.net/about/copyright",
+    "outlet": "fnn",
+    "official": "https://federalnewsnetwork.com/news-team/"
   }
 ]
