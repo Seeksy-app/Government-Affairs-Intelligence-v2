@@ -1,0 +1,47 @@
+[
+  {
+    "name": "James Clark",
+    "outlet": "task",
+    "url": "https://taskandpurpose.com/authors/james-clark/",
+    "source": "https://taskandpurpose.com/about-task-purpose/",
+    "checked": "2026-12-25",
+    "title": "Editor-in-Chief",
+    "photoListed": true
+  },
+  {
+    "name": "Patty Nieberg",
+    "outlet": "task",
+    "url": "https://taskandpurpose.com/authors/patty-nieberg/",
+    "source": "https://taskandpurpose.com/about-task-purpose/",
+    "checked": "2026-12-25",
+    "title": "Senior Reporter",
+    "photoListed": true
+  },
+  {
+    "name": "David Roza",
+    "outlet": "task",
+    "url": "https://taskandpurpose.com/authors/david-roza/",
+    "source": "https://taskandpurpose.com/about-task-purpose/",
+    "checked": "2026-12-25",
+    "title": "Senior Reporter",
+    "photoListed": true
+  },
+  {
+    "name": "Nicholas Slayton",
+    "outlet": "task",
+    "url": "https://taskandpurpose.com/authors/nicholas-slayton/",
+    "source": "https://taskandpurpose.com/about-task-purpose/",
+    "checked": "2026-12-25",
+    "title": "Editor",
+    "photoListed": true
+  },
+  {
+    "name": "Kyle Gunn",
+    "outlet": "task",
+    "url": "https://taskandpurpose.com/authors/kyle-gunn/",
+    "source": "https://taskandpurpose.com/about-task-purpose/",
+    "checked": "2026-12-25",
+    "title": "Video Producer",
+    "photoListed": true
+  }
+]

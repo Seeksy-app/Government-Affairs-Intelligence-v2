@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { mediaDate, useMediaScope } from "@/lib/media";
+import { PublisherProfile } from "@/components/publisher-profile";
 import type { MediaPerson } from "@shared/media-directory";
 import type { GovernmentPressRelease } from "@shared/schema";
 import "./journalist-profile.css";
@@ -118,6 +119,7 @@ export function JournalistProfile({ person: p }: { person: MediaPerson }) {
             <p>{p.role?.title ?? "Published byline"}</p>
             <strong>{p.outlet}</strong>
             {p.role && <Out href={p.role.url}>Official profile</Out>}
+            <PublisherProfile person={p} />
             <div className="by-actions">
               <Out href={p.contact.url}>View newsroom</Out>
               <button disabled>
