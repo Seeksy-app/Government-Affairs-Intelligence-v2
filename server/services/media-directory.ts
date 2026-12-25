@@ -179,3 +179,12 @@ export async function searchMedia(clientId: string, input: { query: string; outl
     stories: all.stories,
   };
 }
+
+// Only accept a link that this firm's directory actually associates with the byline.
+export async function resolveMediaCitation(clientId:string, personId:string, url:string) {
+  const p=(await directory(clientId)).people.find(person=>person.id===personId);
+  if(!p)return;
+  const story=p.stories.find(s=>s.url===url);
+  if(story)return {title:story.title, author:p.name, outlet:OUTLETS[story.from].name, date:story.date.slice(0,10)};
+  if(p.role?.url===url)return {title:p.name+" — "+p.role.title,author:p.name,outlet:OUTLETS[p.outletKey].name,date:null};
+}

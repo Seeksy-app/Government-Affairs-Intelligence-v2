@@ -1,9 +1,9 @@
+import { SaveMediaReference } from "@/components/save-media-reference";
 import { Portrait, StoryPhoto, Credits } from "./media-photos";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowUpRight,
-  Bookmark,
   Landmark,
   Layers,
   Newspaper,
@@ -120,11 +120,8 @@ export function JournalistProfile({ person: p }: { person: MediaPerson }) {
             {p.role && <Out href={p.role.url}>Official profile</Out>}
             <div className="by-actions">
               <Out href={p.contact.url}>View newsroom</Out>
-              <button disabled>
-                <Bookmark size={15} /> Save to research
-              </button>
+              <SaveMediaReference person={p} />
             </div>
-            <small>Research projects don’t support link-only saves yet.</small>
           </div>
         </header>
         <section>

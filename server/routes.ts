@@ -2112,6 +2112,16 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/matters/:matterId/documents/media-reference", isAuthenticated, async (req, res) => {
+    try {
+      const { saveMediaReference } = await import("./services/media-reference");
+      const { status } = await saveMediaReference(await getClientId(req), String(req.params.matterId), req.body);
+      res.status(status).json({ saved: status === 201, duplicate: status === 200 });
+    } catch {
+      res.status(500).json({ message: "Could not save reference" });
+    }
+  });
+
   // Add document from URL (uses Firecrawl/YouTube)
   app.post("/api/matters/:matterId/documents/url", isAuthenticated, async (req, res) => {
     try {
@@ -2268,7 +2278,7 @@ export async function registerRoutes(
       });
 
       // Get all documents for this matter
-      const docs = await storage.getAllResearchDocumentsForMatter(conv.matterId);
+      const docs = (await storage.getAllResearchDocumentsForMatter(conv.matterId)).filter(d => d.type !== "media_reference");
       const documentContext = docs.map((d) => ({
         title: d.title,
         content: d.extractedContent || "",
@@ -3985,7 +3995,7 @@ Format your response as a structured summary with clear sections.`;
       const documents = await storage.getResearchDocuments(matterId);
       
       // Return minimal info for public view (no extracted content)
-      res.json(documents.map(d => ({
+      res.json(documents.filter(d => d.type !== "media_reference").map(d => ({
         id: d.id,
         title: d.title,
         type: d.type,
@@ -4268,7 +4278,7 @@ Format your response as a structured summary with clear sections.`;
       let allDocuments: any[] = [];
       for (const matterId of matterIds) {
         const docs = await storage.getResearchDocuments(matterId);
-        allDocuments = allDocuments.concat(docs);
+        allDocuments = allDocuments.concat(docs.filter(d => d.type !== "media_reference"));
       }
 
       // Get news articles ONLY from assigned RSS feeds for this client

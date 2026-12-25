@@ -146,7 +146,7 @@
   background: transparent;
   color: var(--muted);
   border: 1px solid #b28a43;
-  cursor: not-allowed;
+  cursor: pointer;
 }
 .by-chips button {
   border-radius: 22px;

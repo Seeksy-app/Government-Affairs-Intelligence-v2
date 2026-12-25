@@ -51,6 +51,7 @@ import type { Matter, ResearchConversation, ResearchDocument, ResearchMessage } 
 
 const DOC_TYPES: Record<string, { label: string; icon: typeof Globe }> = {
   url: { label: "Web page", icon: Globe },
+  media_reference: { label: "Reference only", icon: Globe },
   article: { label: "Article", icon: Globe },
   youtube: { label: "YouTube video", icon: Youtube },
   pdf: { label: "PDF", icon: File },
@@ -389,10 +390,11 @@ export default function MatterDetailPage() {
     !convsQuery.isLoading &&
     !pendingQuestion &&
     (!selectedConversation || (messagesQuery.isSuccess && messages.length === 0));
+  const readableCount = documents.filter(d => d.type !== "media_reference").length;
   const sourcesLine =
-    documents.length > 0
-      ? `Answers draw on the ${plural(documents.length, "document")} saved here, plus Congress.gov when you name a bill.`
-      : "Nothing saved here yet, so answers come from a web search. Save links for answers grounded in your sources.";
+    readableCount > 0
+      ? `Answers draw on the ${plural(readableCount, "document")} saved here, plus Congress.gov when you name a bill.`
+      : documents.length ? "Only references saved. Answers cannot use the linked pages as document text." : "Nothing saved here yet, so answers come from a web search. Save links for answers grounded in your sources.";
 
   const composer = (large: boolean) => (
     <form
@@ -886,7 +888,7 @@ export default function MatterDetailPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Remove this document?</AlertDialogTitle>
             <AlertDialogDescription>
-              "{pendingDelete?.title}" will no longer be part of this project's answers. The original page isn't affected.
+              "{pendingDelete?.title}" will be removed from this project. The original page isn't affected.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
