@@ -12,6 +12,7 @@ import { INTENT_LABELS, OBJECTIVE_MAX, OBJECTIVE_MIN, routeEvidence, screenObjec
 import { CaseClarify, CasePlaceBar } from "./casework-panel";
 import { EvidenceRail } from "./evidence-rail";
 import { OWN, useStrategyMap } from "./map-store";
+import { OfficeContacts } from "./office-contacts";
 import { MapKey, ROUTE_TONE, RouteBadge, RouteDiagram, type RouteId, type Selection } from "./route-diagram";
 import { SaveRouteDialog } from "./save-route-dialog";
 import { GoalCards, StartPanel } from "./start-panel";
@@ -293,9 +294,39 @@ export function MapResults({ view, boards, onOpenBoard }: { view: View; boards: 
     </Panel>
   );
 
+  // Answers to an older question are put away, not shown beside the new one.
+  const showOld = () => {
+    if (!map) return;
+    set({ objective: map.objective, intent: map.intent === "casework" ? null : map.intent, ...(casework ? {} : { scope: map.workspace.firmClientId ?? OWN }), problem: null });
+    view.setBlocked(null);
+  };
+  const stale = map && (
+    <Panel className="border-l-[5px] border-l-[#1c5fa8] px-6 py-5" testId="map-outdated">
+      {!problem && (
+        <>
+          <h2 ref={results} tabIndex={-1} className="ga-serif scroll-mt-10 text-[21px] font-semibold !outline-none">
+            {objective.trim() !== map.objective ? "Your objective changed" : "You changed who this is for"}, so the old results are hidden
+          </h2>
+          <p className="mt-1 text-[14px]" role="status">Map it again to see results for what you've entered now.</p>
+        </>
+      )}
+      <div className={cn("flex flex-wrap items-center gap-x-5 gap-y-2.5", !problem && "mt-3.5")}>
+        {!problem && (
+          <Button type="button" className="h-11 px-5 text-[14px] max-[760px]:w-full" onClick={() => run(objective, intent ?? undefined)} disabled={objective.trim().length < OBJECTIVE_MIN} data-testid="button-remap">
+            <RotateCcw /> {objective.trim() !== map.objective ? "Map my new objective" : "Map again"}
+          </Button>
+        )}
+        <button type="button" className="min-h-[36px] rounded text-left text-[13.5px] font-semibold text-primary hover:underline" onClick={showOld} data-testid="button-show-old">
+          Go back to “{map.objective.length > 90 ? `${map.objective.slice(0, 90).trimEnd()}…` : map.objective}”
+        </button>
+      </div>
+    </Panel>
+  );
+
   let body;
   if (pending) body = <Waiting what={pending.what} since={pending.since} onStop={stop} />;
   else if (caseText && !map) body = <CaseClarify text={caseText} place={place} busy={false} headingRef={problem ? null : results} onPlace={(s) => findOffices(s, null, workspace)} onEdit={() => { input.current?.focus(); input.current?.select(); }} />;
+  else if (map && outdated) body = stale;
   else if (map) {
     body = (
       <>
@@ -318,7 +349,7 @@ export function MapResults({ view, boards, onOpenBoard }: { view: View; boards: 
           ) : (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span>We read this as:</span>
-              <Select value={map.intent} onValueChange={(v) => run(map.objective, v as MapIntent)} disabled={outdated}>
+              <Select value={map.intent} onValueChange={(v) => run(map.objective, v as MapIntent)}>
                 <SelectTrigger className="h-8 w-auto gap-1.5 bg-card text-[13px] font-semibold text-foreground" aria-label="Kind of goal" data-testid="select-map-intent">
                   <SelectValue />
                 </SelectTrigger>
@@ -336,12 +367,8 @@ export function MapResults({ view, boards, onOpenBoard }: { view: View; boards: 
           {map.limits.map((l) => (
             <p key={l} className="font-medium text-foreground" data-testid="map-limit">{l}</p>
           ))}
-          {outdated && (
-            <p role="status" className="font-medium text-foreground" data-testid="map-outdated">
-              You've changed the objective or who it's for. These routes are for “{map.objective}”. Map again to update them.
-            </p>
-          )}
         </div>
+        {map.contacts && <OfficeContacts list={map.contacts} />}
         <RouteCards map={map} active={selected.kind === "route" ? selected.route : null} onSelect={select} />
         <div className="grid items-start gap-4 min-[1440px]:grid-cols-[minmax(0,1fr)_minmax(350px,410px)] min-[1440px]:grid-rows-[auto_1fr]">
           <div className="min-w-0">

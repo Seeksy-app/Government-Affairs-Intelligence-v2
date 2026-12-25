@@ -49,6 +49,31 @@ export type MapRoute = {
   nextAction: string;
 };
 
+/** A congressional office with its published contact channels. No staff are named. */
+export type OfficeContact = {
+  /** The member's public Bioguide ID. */
+  id: string;
+  /** "Rep. Jane Doe (R-IL)" */
+  name: string;
+  /** Why this office is listed: its committee role, or the bill it sponsored. */
+  role: string;
+  phone: string | null;
+  website: string | null;
+  /** The office's own contact form, when the Senate directory gives one. */
+  contactPage: string | null;
+  /** Where the role and the contact details were read, with dates. */
+  sources: EvidenceRecord[];
+};
+
+export type OfficeList = {
+  offices: OfficeContact[];
+  /** The committees that cover the topic. Shown with or without names. */
+  committees: { name: string; site: string; phone: string | null }[];
+  /** How these offices were chosen. */
+  basis: string;
+  notes: string[];
+};
+
 export type StrategyMap = {
   objective: string;
   /** "casework" is built in the browser (shared/casework.ts) and never saved. */
@@ -58,6 +83,8 @@ export type StrategyMap = {
   start: MapNode;
   goal: MapNode;
   routes: MapRoute[];
+  /** Offices to contact, for goals that involve one. */
+  contacts?: OfficeList;
   /** Things the objective asked for that this feature does not do. */
   limits: string[];
   /** Who has reported on the topic, beside the other kinds of map. Never part of a saved route. */
@@ -130,6 +157,9 @@ const MEDIA_PEOPLE = "(?:reporters?|journalists?|correspondents?|(?:news|tv|tele
 const MEDIA_ASK = new RegExp(`\\b${MEDIA_PEOPLE}\\b|\\bwho(?:'s| is| has|'ve| have)? (?:been )?(?:reports?|reported|reporting|covers?|covered|covering|writes?|writing|written) (?:on|about|\\w+)`, "i");
 const MEDIA_WORDS = new RegExp(`\\b(?:${MEDIA_PEOPLE}|reports?|reported|reporting|covers|covered|covering|cover|writes?|writing|written|coverage(?= (?:of|on|about)\\b)|broadcast(?= (?:journalists?|reporters?|news|media))|news outlets?)\\b`, "gi");
 
+/** "Who should we contact in the media", "the best contact for press coverage": the press, not Congress. */
+const MEDIA_REACH = /\b(?:contact|call|ask|approach)\b.{0,12}\b(?:in|at|for)\s+(?:the\s+)?(?:(?:local|national|news|tv|trade)\s+)?(?:media|press|news(?:papers?|rooms?)?|outlets?)\b(?!\s+(?:office|secretary|team|staff|release|bill|act)\b)/i;
+
 /** Asking to be shown reporters, not just mentioning them ("a memo for reporters"). */
 const MEDIA_FIND = new RegExp(
   `\\b(?:which|what|find|list|identify|show|need|get|looking for)\\s+(?:(?:me|us|of|the|any|some|all|national|local|tv|television|news)\\s+){0,3}${MEDIA_PEOPLE}\\b|(?<!\\b(?:for|to|with|brief|tell)\\s+(?:the\\s+)?)\\b${MEDIA_PEOPLE}\\s+(?:who |that )?(?:have )?(?:cover|report|writ)|\\bwho(?:'s| is| has|'ve| have)? (?:been )?(?:reports?|reported|reporting|covers?|covered|covering) (?:on|about|\\w+)`,
@@ -147,12 +177,14 @@ export function readIntent(text: string): MapIntent {
   if (MEDIA_FIND.test(t)) return "media";
   if (/\b(prepare|prep|memo|background(?:er)?|talking points|briefing (?:book|paper|note)|research for)\b/.test(t)) return "prepare";
   if (/\b((?:press|news|public|media) (?:release|statement|announcement|advisory)s?|published (?:release|statement|announcement|report))\b/.test(t)) return "release";
-  if (MEDIA_ASK.test(splitRequest(t)[0])) return "media";
+  if (MEDIA_ASK.test(splitRequest(t)[0]) || MEDIA_REACH.test(splitRequest(t)[0])) return "media";
   // "Get me introduced to Sen. Smith" is a request; "bills introduced to help veterans" is not.
   if (/\b(?:get(?:ting)? (?:me |us )?|(?:want|like|need|hope|hoping|ask(?:ing)?) to be )introduced to\b|\bintroduced to (?:sen|rep|senator|representative|congress(?:man|woman|member))\b/.test(t)) return "introduction";
   if (/\b(introduc(?:tions?|tory|ing|es?(?! (?:a |an |the |new )?(?:bill|act|legislation|resolution)))|meet(?:ing)?s? with|(?:request|get|set up|schedule|arrange) (?:a |an |the )?(?:\w+ )?(?:meeting|call|intro)|reach(?: out)?|connect(?:ion)? (?:with|to)|get in front of|talk (?:to|with)|warm path)\b/.test(t)) return "introduction";
   // "Which offices are working on…" asks for people in Congress, not for a bill's status.
   if (/\bwhich\b.{0,24}\b(?:offices?|members?|lawmakers?|senators?|representatives?|sponsors?)\b|\bwhat\b.{0,24}\b(?:offices|members|lawmakers|senators|representatives|sponsors)\b(?! of the public)|\bwho\b.{0,24}\b(?:sponsor(?:s|ed|ing)?|introduced|in congress)\b/.test(t)) return "introduction";
+  // So does "find the right congressional offices for…" or "who should we contact about…".
+  if (/\b(?:find|identify|list|show|get|need)\b.{0,40}\b(?:congressional|house|senate|members?['\u2019]?|committee|right|relevant|interested)\s+(?:offices?\b(?! buildings?)|contacts\b)|\b(?:right|best)\s+contact\b|\bwhom?\b.{0,16}\b(?:contact|call|ask|approach)\b/.test(t)) return "introduction";
   if (/\b(hearings?|markups?|events?|calendar|scheduled?|when (?:is|will|does))\b/.test(t)) return "event";
   return "information";
 }
@@ -206,7 +238,7 @@ export function readTopic(text: string, privateNames: string[] = [], dropMediaWo
     if (plain(name).length >= 2) t = t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${parts.join("[\\s-]+")}(?![\\p{L}\\p{N}])`, "giu"), " ");
   }
   // "Which reporters cover rural broadband" → rural broadband.
-  if (dropMediaWords && MEDIA_ASK.test(text)) {
+  if (dropMediaWords && (MEDIA_ASK.test(text) || MEDIA_REACH.test(text))) {
     const [request, subject] = splitRequest(t);
     t = request.replace(MEDIA_WORDS, " ") + (MEDIA_FIND.test(subject) ? subject.replace(MEDIA_WORDS, " ") : subject);
   }

@@ -34,6 +34,8 @@ const LIKELY: RegExp[] = [
   re(`\\b(?:waiting (?:on|for)|not heard (?:back )?from|haven['’]?t heard (?:back )?from|no (?:answer|response|reply) from)\\s+${AGENCY}\\b`),
   // "a veteran in Alaska with a disability claim", "our neighbor has a passport application stuck"
   re(`\\b(?:my|our|a|an|one|this)\\s+(?:${ADJ}\\s+)?(?:${KIN}|veteran|widow|widower|retiree|service ?member|person|individual)\\b[^.?!]{0,60}?\\b(?:with|has|have|had|needs|file|filing|get|getting)\\s+(?:a|an|the|his|her|their)\\s+${ANY}${THING}\\b`),
+  // "a veteran in Ohio whose VA disability claim is delayed"
+  re(`\\b(?:my|our|a|an|one|this)\\s+(?:${ADJ}\\s+)?(?:${KIN}|veteran|widow|widower|retiree|service ?member|person|individual)\\b[^.?!]{0,60}?\\bwhose\\s+${ANY}${THING}\\b(?!\\s+to\\s+fame\\b)`),
   /\b(?:casework|caseworker|constituent (?:services?|help|case))\b/i,
 ];
 const POLICY =

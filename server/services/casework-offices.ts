@@ -11,7 +11,7 @@ const DAY = 86_400_000;
 const PAGE_LIMIT = 1_500_000;
 
 /** Only Congress's own sites are ever opened, and only over https. */
-function officialUrl(raw: string | null | undefined, base?: string): URL | null {
+export function officialUrl(raw: string | null | undefined, base?: string): URL | null {
   if (!raw) return null;
   try {
     const u = new URL(raw, base);
