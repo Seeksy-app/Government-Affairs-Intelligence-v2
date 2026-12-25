@@ -58,11 +58,49 @@ const { chromium } = require("playwright"),
       total: 3,
       contact: { url: "https://example.org/contact", label: "Newsroom" },
     };
+    let removed = false,
+      attempts = 0;
+    const requests = [];
     await page.route("**/*", (route) => {
       let u = new URL(route.request().url());
       if (u.hostname !== "127.0.0.1") return route.abort();
       if (!u.pathname.startsWith("/api/")) return route.continue();
+      if (u.pathname === "/api/matters/project/documents/media-reference") {
+        requests.push(route.request().postDataJSON());
+        attempts++;
+        return route.fulfill({
+          status: attempts === 1 ? 503 : attempts === 2 ? 201 : 200,
+          json: { duplicate: attempts > 2 },
+        });
+      }
+      if (
+        u.pathname === "/api/documents/example" &&
+        route.request().method() === "DELETE"
+      ) {
+        removed = true;
+        return route.fulfill({ status: 204 });
+      }
       const data = {
+        "/api/matters/project": {
+          id: "project",
+          name: "Example project",
+          status: "active",
+        },
+        "/api/matters/project/documents": removed
+          ? []
+          : [
+              {
+                id: "example",
+                type: "media_reference",
+                title: person.stories[1]?.title,
+                summary: "Maya Reed · Example Public Affairs · 2026-03-13",
+                sourceUrl: person.stories[1]?.url,
+              },
+            ],
+        "/api/matters": [
+          { id: "project", name: "Example project", status: "active" },
+          { id: "closed", name: "Closed", status: "archived" },
+        ],
         "/api/auth/user": { id: "test", firstName: "Demo" },
         "/api/user/role": { clientId: firm },
         "/api/onboarding": {
@@ -158,7 +196,66 @@ const { chromium } = require("playwright"),
         await page.locator(".by-actions a").getAttribute("href"),
         person.contact.url,
       );
-      assert(await page.getByText("Save to research").isDisabled());
+      const launch = page.getByRole("button", { name: "Save to research" });
+      const dialog = page.getByRole("dialog");
+      const submit = dialog.getByRole("button", { name: "Save reference" });
+      for (const width of [1500, 390]) {
+        await page.setViewportSize({ width, height: 850 });
+        await page
+          .locator("html")
+          .evaluate(
+            (e, dark) => e.classList.toggle("dark", dark),
+            width === 390,
+          );
+        await launch.click();
+        await dialog.getByRole("combobox").waitFor();
+        assert(await submit.isDisabled());
+        assert.equal(await dialog.locator("option").count(), 2);
+        await dialog.getByRole("radio").nth(1).check();
+        await dialog.getByRole("combobox").selectOption("project");
+        assert(
+          await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+        );
+        await dialog.screenshot({
+          path: "docs/media-links/" + width + ".png",
+          animations: "disabled",
+        });
+        await submit.click();
+        if (width === 1500) {
+          await dialog.getByRole("alert").waitFor();
+          await submit.click();
+        }
+        await dialog
+          .getByText(width === 1500 ? /Reference saved/ : /Already in/)
+          .waitFor();
+        assert.equal(
+          await dialog.getByText("Open project").getAttribute("href"),
+          "/matters/project",
+        );
+        if (width === 390) {
+          await dialog.getByText("Open project").click();
+          const doc = page.getByTestId("doc-item-example");
+          await doc.getByText(/Reference only/).waitFor({ timeout: 4500 });
+          await doc.getByText(/Maya Reed/).waitFor();
+          assert.equal(
+            await doc.getByRole("link").getAttribute("href"),
+            person.stories[1].url,
+          );
+          await page.getByTestId("button-delete-doc-example").click();
+          await page.getByTestId("button-confirm-delete-doc").click();
+          await doc.waitFor({ state: "detached", timeout: 3000 });
+          await page.goBack();
+          await page.locator(".by-graph").waitFor({ timeout: 4000 });
+        } else await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+      }
+      assert.equal(requests.length, 3);
+      for (const r of requests)
+        assert.deepEqual(r, {
+          personId: person.id,
+          url: person.stories[1].url,
+        });
+      await page.locator("html").evaluate((e) => e.classList.remove("dark"));
       for (let [label, width] of [
         ["desktop", 1500],
         ["mobile", 390],
