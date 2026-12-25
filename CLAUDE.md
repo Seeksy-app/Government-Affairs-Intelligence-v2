@@ -115,6 +115,16 @@ Working end-to-end:
   `components/strategy-map/map-store.ts` (memory only, one entry per person +
   firm), **not in the page**: page state is wiped whenever the route changes. A
   full reload still clears it. The example map opens only on request.
+  **Offices to contact** (introduction and release goals): `map.contacts` from
+  `server/services/office-directory.ts`, which reads the House Clerk's
+  MemberData.xml, House.gov's office list and Senate.gov's contact + committee
+  XML (6h memory cache, ≤ 3-day-old copy on failure). None of that is
+  Congress.gov, so names, phones and contact pages survive a Congress.gov
+  outage. Topic → committee is a fixed keyword list from House Rule X / Senate
+  Rule XXV (`shared/topic-committees.ts`; codes only, never people's names).
+  Chair + ranking member of both committees, then bill sponsors; no staff.
+  House names are hidden when the Clerk's file is for another Congress. After
+  an edit the old results are hidden behind "Map my new objective".
 - **Casework** (same page; `shared/casework.ts`): an objective about one
   person's own case ("help me with a veterans' disability claim") is caught in
   the browser before any lookup. Its words are never sent or savable; the
