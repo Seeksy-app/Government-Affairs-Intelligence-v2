@@ -27,7 +27,7 @@ import {
 import { CongressAPI } from "./congress-api";
 import { getCommitteeMeetings, type CommitteeMeetingSummary } from "./committee-meetings";
 import { agencySlugsFor } from "./government-press-service";
-import { findOffices, startOfficeLists } from "./office-directory";
+import { findOffices, SENATE_CONTACT_LIST, startOfficeLists } from "./office-directory";
 import { getOnboarding } from "./onboarding-service";
 
 export class StrategyMapError extends Error {
@@ -455,6 +455,12 @@ export async function buildStrategyMap(input: {
         : `No current member's bill title matches ${about}. Name an office, or use wider words.`,
     );
   };
+  // Offices can be listed with only a phone, so this can be empty.
+  const officeLinks = offices.flatMap((o) => {
+    const url = o.contactPage ?? o.website;
+    const list = o.sources.some((s) => s.source === SENATE_CONTACT_LIST) ? "Senate.gov" : "House.gov";
+    return url ? [pointer(`${o.name}: ${o.contactPage ? "contact page" : "office website"}`, url, `Listed on ${list}`)] : [];
+  });
   const schedulerNode = (id: string): MapNode =>
     node(
       id,
@@ -462,12 +468,7 @@ export async function buildStrategyMap(input: {
       "Office's own page",
       "reference",
       "We don't read office websites or name a scheduler. Find the office's published meeting-request steps here.",
-      offices.length
-        ? offices.flatMap((o) => {
-            const url = o.contactPage ?? o.website;
-            return url ? [pointer(`${o.name}: ${o.contactPage ? "contact page" : "office website"}`, url, o.contactPage ? "Listed on Senate.gov" : "Listed on House.gov")] : [];
-          })
-        : officePages,
+      officeLinks.length ? officeLinks : officePages,
     );
 
   /** Only a bill number was given, and there is no usable title to match on. */

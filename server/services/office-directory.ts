@@ -10,6 +10,8 @@ import { committeesFor } from "@shared/topic-committees";
 import { officialUrl } from "./casework-offices";
 
 const CLERK_XML = "https://clerk.house.gov/xml/lists/MemberData.xml";
+/** How a senator's contact details are credited. */
+export const SENATE_CONTACT_LIST = "Senate.gov contact list";
 const HOUSE_OFFICES = "https://www.house.gov/representatives";
 const SENATE_CONTACTS_XML = "https://www.senate.gov/general/contact_information/senators_cfm.xml";
 const SENATE_CONTACTS = "https://www.senate.gov/senators/senators-contact.htm";
@@ -199,7 +201,7 @@ export async function findOffices({ subject, congress, named, sponsors = [], par
     return { ...m, website: same?.site ?? null, sources };
   };
   const senateOffice = (m: Office | undefined) =>
-    m && senators ? { ...m, sources: [{ title: "Phone and contact page", source: "Senate.gov contact list", url: SENATE_CONTACTS, date: senators.checkedAt, dateLabel: "Checked" }] as EvidenceRecord[] } : null;
+    m && senators ? { ...m, sources: [{ title: "Phone and contact page", source: SENATE_CONTACT_LIST, url: SENATE_CONTACTS, date: senators.checkedAt, dateLabel: "Checked" }] as EvidenceRecord[] } : null;
   const officeById = (id: string) => houseOffice(id) ?? senateOffice(senators?.value.find((s) => s.id === id));
 
   const offices: OfficeContact[] = [];
