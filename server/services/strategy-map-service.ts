@@ -1,7 +1,7 @@
 // Builds a Strategy Map (shared/strategy-map.ts) from sources the app already
 // has: the firm's own contacts, bills (Congress.gov + GovInfo), committee
-// meetings (Congress.gov) and stored agency releases. No model call, no paid
-// source, no LegiStorm, and nothing is written.
+// meetings (Congress.gov), stored agency releases, and Congress's own office
+// directories. No model call, no paid source, no LegiStorm, and nothing is written.
 import { and, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { db } from "../db";
 import { contacts, governmentPressReleases, governmentPressSources } from "@shared/schema";
@@ -27,6 +27,7 @@ import {
 import { CongressAPI } from "./congress-api";
 import { getCommitteeMeetings, type CommitteeMeetingSummary } from "./committee-meetings";
 import { agencySlugsFor } from "./government-press-service";
+import { findOffices, startOfficeLists } from "./office-directory";
 import { getOnboarding } from "./onboarding-service";
 
 export class StrategyMapError extends Error {
@@ -197,6 +198,8 @@ export async function buildStrategyMap(input: {
   const apiKey = process.env.CONGRESS_API_KEY;
   const api = apiKey ? new CongressAPI(apiKey) : null;
   const congress = currentCongress();
+  const wantsOffices = intent === "introduction" || intent === "release";
+  if (wantsOffices) startOfficeLists();
 
   const roster = await load(
     "member list",
@@ -259,7 +262,7 @@ export async function buildStrategyMap(input: {
     target && api ? load("member page", api.getMemberDetails(target.bioguideId)) : Promise.resolve<Loaded<null>>({ ok: true, value: null }),
     // The named member's own bills this Congress, for the routes that show them.
     // The topic isn't sent: we match the list here.
-    target && api && (intent === "introduction" || intent === "release")
+    target && api && wantsOffices
       ? load("member bills", api.getMemberBills(target.bioguideId, 250).then((r) => (r.sponsoredLegislation ?? []).filter((b) => b.congress === congress && b.type && b.title)))
       : Promise.resolve<Loaded<SponsoredBill[]>>({ ok: true, value: [] }),
   ]);
@@ -344,6 +347,7 @@ export async function buildStrategyMap(input: {
   // are still on the official list of current members.
   const current = new Set(roster.ok ? roster.value.members.map((m) => m.bioguideId) : []);
   const sponsorRecords: EvidenceRecord[] = [];
+  const sponsors: { id: string; reason: string; source: EvidenceRecord }[] = [];
   const seenSponsor = new Set<string>();
   // A busy member's list can run past one page, so their bills from the search count too.
   const own: SponsoredBill[] = !target ? [] : [...(bills.ok ? bills.value : []).filter((b) => b.sponsors?.[0]?.bioguideId === target.bioguideId), ...(ownBills.ok ? ownBills.value : [])].filter((b, i, all) => all.findIndex((x) => x.type === b.type && Number(x.number) === Number(b.number)) === i);
@@ -365,6 +369,11 @@ export async function buildStrategyMap(input: {
     const s = b.sponsors?.[0];
     if (!s || !current.has(s.bioguideId) || seenSponsor.has(s.bioguideId)) continue;
     seenSponsor.add(s.bioguideId);
+    sponsors.push({
+      id: s.bioguideId,
+      reason: `Sponsor of ${billLink(b).label}: ${b.title}`,
+      source: { title: "Sponsor", source: "Congress.gov", url: billLink(b).url, date: b.introducedDate ?? null, dateLabel: "Introduced" },
+    });
     sponsorRecords.push({
       title: s.fullName,
       detail: `Sponsor of ${billLink(b).label}: ${b.title}`,
@@ -381,7 +390,47 @@ export async function buildStrategyMap(input: {
       : [target.chamber === "Senate" ? SENATE_OFFICES : HOUSE_OFFICES]
     : [HOUSE_OFFICES, SENATE_OFFICES];
 
+  // Named offices with a phone or contact page. Read from the House Clerk,
+  // House.gov and Senate.gov, so they still show when Congress.gov is down.
+  const found = wantsOffices
+    ? await load(
+        "office directories",
+        findOffices({
+          subject: topic.length ? topic.join(" ") : (matchedBills[0]?.title ?? ""),
+          congress,
+          named: target ? { id: target.bioguideId } : null,
+          sponsors: sponsors.slice(0, MAX_RECORDS),
+          partly: loose,
+        }),
+      )
+    : null;
+  const contactList = found?.ok ? found.value : null;
+  const offices = target ? [] : (contactList?.offices ?? []);
+  const sponsorsDown = !billsComplete || !rosterComplete;
+
+  const officesNode = (id: string, title: string): MapNode => {
+    const list = contactList!;
+    if (offices.length === 0)
+      return node(
+        id,
+        title,
+        "Committees that cover this",
+        "reference",
+        "We couldn't read the official office lists just now, so no names are shown. These committees cover the topic: their own sites list current members and how to reach them.",
+        list.committees.map((c) => pointer(c.name, c.site, "Official committee site")),
+      );
+    return node(
+      id,
+      title,
+      plural(offices.length, "named office"),
+      "found",
+      `${list.basis}${sponsorsDown ? " Congress.gov didn't fully answer just now, so sponsors of matching bills may be missing." : ""} Which staff member covers the issue isn't published here: ask the office.`,
+      offices.map((o) => ({ ...o.sources[0], title: o.name, detail: [o.role, o.phone].filter(Boolean).join(" · ") })),
+    );
+  };
   const policyStaffNode = (id: string, title = "Policy staff"): MapNode => {
+    // Lists down but bills up: the sponsors below are still evidence.
+    if (!target && contactList && (offices.length || sponsorRecords.length === 0)) return officesNode(id, title === "Policy staff" ? "Offices to contact" : title);
     if (sponsorRecords.length === 0 && (!billsComplete || (target ? !ownBills.ok : !rosterComplete))) return node(id, title, "Source unavailable", "unavailable", `Congress.gov or GovInfo ${DOWN}`);
     if (sponsorRecords.length > 0)
       return node(
@@ -413,7 +462,12 @@ export async function buildStrategyMap(input: {
       "Office's own page",
       "reference",
       "We don't read office websites or name a scheduler. Find the office's published meeting-request steps here.",
-      officePages,
+      offices.length
+        ? offices.flatMap((o) => {
+            const url = o.contactPage ?? o.website;
+            return url ? [pointer(`${o.name}: ${o.contactPage ? "contact page" : "office website"}`, url, o.contactPage ? "Listed on Senate.gov" : "Listed on House.gov")] : [];
+          })
+        : officePages,
     );
 
   /** Only a bill number was given, and there is no usable title to match on. */
@@ -603,11 +657,13 @@ export async function buildStrategyMap(input: {
     : node(
         "goal",
         "Member's office",
-        members.length > 1 ? "More than one match" : "Name an office to narrow this",
+        members.length > 1 ? "More than one match" : offices.length ? "Choose one of the listed offices" : "Name an office to narrow this",
         members.length > 1 ? "missing" : "reference",
         members.length > 1
           ? `That name matches ${members.slice(0, 4).map((m) => `${memberName(m)} (${m.state})`).join(", ")}. Add a first name or state.`
-          : !rosterComplete
+          : offices.length && !TITLED.test(objective)
+            ? "No office is named yet. Pick one of the offices listed under \"Offices to contact\", or add a member's name to your objective."
+            : !rosterComplete
             ? `The official member list ${DOWN}`
             : TITLED.test(objective)
               ? "We couldn't match that name to a current member of Congress. Check the spelling."
@@ -634,7 +690,11 @@ export async function buildStrategyMap(input: {
           linkLabel: "Direct official",
           nodes: [policyStaffNode("B1"), schedulerNode("B2")],
           uncertainty: "Staff roles, and whether the office will take the meeting, are not confirmed.",
-          nextAction: target || sponsorRecords.length ? "Open the office's website and follow its meeting-request steps." : "Choose an office, then follow its meeting-request steps.",
+          nextAction: offices.length
+            ? "Call one of the listed offices, or use its contact page, and ask how to request a meeting."
+            : target || sponsorRecords.length
+              ? "Open the office's website and follow its meeting-request steps."
+              : "Choose an office, then follow its meeting-request steps.",
         },
         publicEvent("C", "Public event route"),
       ],
@@ -698,7 +758,7 @@ export async function buildStrategyMap(input: {
             node("B1", "Legislative affairs", "Your own office", "missing", "Many agencies and military services route contact with Congress through a legislative affairs or liaison office. Check your own rules first."),
             policyStaffNode("B2", "Interested offices"),
           ],
-          uncertainty: "A sponsored bill shows interest in the topic, not a request for your release.",
+          uncertainty: "A committee role or a sponsored bill shows the office covers the topic, not that it asked for your release.",
           nextAction: "Ask your legislative affairs office who should share it, and how.",
         },
         publicEvent("C", "Public event"),
@@ -724,6 +784,7 @@ export async function buildStrategyMap(input: {
     ),
     goal,
     routes,
+    ...(contactList ? { contacts: contactList } : {}),
     limits: limitsFor(objective),
     checkedAt: new Date().toISOString(),
   };

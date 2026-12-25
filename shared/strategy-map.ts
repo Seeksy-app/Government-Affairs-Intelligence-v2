@@ -48,6 +48,31 @@ export type MapRoute = {
   nextAction: string;
 };
 
+/** A congressional office with its published contact channels. No staff are named. */
+export type OfficeContact = {
+  /** The member's public Bioguide ID. */
+  id: string;
+  /** "Rep. Jane Doe (R-IL)" */
+  name: string;
+  /** Why this office is listed: its committee role, or the bill it sponsored. */
+  role: string;
+  phone: string | null;
+  website: string | null;
+  /** The office's own contact form, when the Senate directory gives one. */
+  contactPage: string | null;
+  /** Where the role and the contact details were read, with dates. */
+  sources: EvidenceRecord[];
+};
+
+export type OfficeList = {
+  offices: OfficeContact[];
+  /** The committees that cover the topic. Shown with or without names. */
+  committees: { name: string; site: string; phone: string | null }[];
+  /** How these offices were chosen. */
+  basis: string;
+  notes: string[];
+};
+
 export type StrategyMap = {
   objective: string;
   /** "casework" is built in the browser (shared/casework.ts) and never saved. */
@@ -57,6 +82,8 @@ export type StrategyMap = {
   start: MapNode;
   goal: MapNode;
   routes: MapRoute[];
+  /** Offices to contact, for goals that involve one. */
+  contacts?: OfficeList;
   /** Things the objective asked for that this feature does not do. */
   limits: string[];
   checkedAt: string;
@@ -130,6 +157,8 @@ export function readIntent(text: string): MapIntent {
   if (/\b(introduc(?:tions?|tory|ing|es?(?! (?:a |an |the |new )?(?:bill|act|legislation|resolution)))|meet(?:ing)?s? with|(?:request|get|set up|schedule|arrange) (?:a |an |the )?(?:\w+ )?(?:meeting|call|intro)|reach(?: out)?|connect(?:ion)? (?:with|to)|get in front of|talk (?:to|with)|warm path)\b/.test(t)) return "introduction";
   // "Which offices are working on…" asks for people in Congress, not for a bill's status.
   if (/\bwhich\b.{0,24}\b(?:offices?|members?|lawmakers?|senators?|representatives?|sponsors?)\b|\bwhat\b.{0,24}\b(?:offices|members|lawmakers|senators|representatives|sponsors)\b(?! of the public)|\bwho\b.{0,24}\b(?:sponsor(?:s|ed|ing)?|introduced|in congress)\b/.test(t)) return "introduction";
+  // So does "find the right congressional offices for…" or "who should we contact about…".
+  if (/\b(?:find|identify|list|show|get|need)\b.{0,40}\b(?:congressional|house|senate|members?['\u2019]?|committee|right|relevant|interested)\s+(?:offices?\b(?! buildings?)|contacts\b)|\b(?:right|best)\s+contact\b|\bwhom?\b.{0,16}\b(?:contact|call|ask|approach)\b/.test(t)) return "introduction";
   if (/\b(hearings?|markups?|events?|calendar|scheduled?|when (?:is|will|does))\b/.test(t)) return "event";
   return "information";
 }
