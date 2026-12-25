@@ -490,7 +490,7 @@ const KANBAN_STAGES = ["Identify", "Research", "Outreach", "In Progress", "Conne
 const OUTREACH_STAGES = ["Outreach", "In Progress"];
 
 /** Five equal lanes; narrower screens scroll them inside the panel. */
-const LANES = "grid grid-cols-[repeat(5,minmax(145px,1fr))] gap-3 overflow-x-auto p-3 max-[760px]:grid-cols-[repeat(5,180px)]";
+const LANES = "relative grid grid-cols-[repeat(5,minmax(145px,1fr))] gap-3 overflow-x-auto p-3 max-[760px]:grid-cols-[repeat(5,180px)]";
 const LANE = "flex min-w-0 flex-col rounded-md border border-t-[3px] bg-[#f0ece4] p-2 dark:bg-muted/40";
 
 /** Notes on one line for a card's preview, without markdown marks. */
