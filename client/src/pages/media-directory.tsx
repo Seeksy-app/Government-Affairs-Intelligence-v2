@@ -1,3 +1,4 @@
+import {Portrait,StoryPhoto,Credits} from "./media-photos";
 import { JournalistProfile } from "./journalist-profile";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useHistoryState, navigate } from "wouter/use-browser-location";
@@ -31,7 +32,8 @@ function PersonCard({ p, open }: { p: MediaPerson; open: () => void }) {
   return (
     <li className="flex min-w-0 flex-col rounded-xl border bg-card p-4 shadow-sm" data-testid="media-person" data-person={p.id}>
       <div className="flex items-start justify-between gap-3">
-        <h3 className="min-w-0 break-words text-[16px] font-bold leading-snug tracking-tight"><button className="text-left underline decoration-primary/40 underline-offset-4 hover:decoration-primary" onClick={open} aria-label={`View profile for ${p.name}`}>{p.name}</button></h3>
+        <Portrait p={p} />
+        <h3 className="flex-1 min-w-0 break-words text-[16px] font-bold leading-snug tracking-tight"><button className="text-left underline decoration-primary/40 underline-offset-4 hover:decoration-primary" onClick={open} aria-label={`View profile for ${p.name}`}>{p.name}</button></h3>
         {p.onAir && (
           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-foreground">
             <Radio className="h-3 w-3" aria-hidden /> On air
@@ -54,7 +56,8 @@ function PersonCard({ p, open }: { p: MediaPerson; open: () => void }) {
       )}
       <ul className="mt-3 flex-1 space-y-2">
         {p.stories.map((s) => (
-          <li key={s.url} className="border-l-2 border-border pl-2.5 text-sm leading-snug">
+          <li key={s.url} className="flow-root border-l-2 border-border pl-2.5 text-sm leading-snug">
+            <StoryPhoto title={s.title}/>
             <Out href={s.url}>{s.title}</Out>
             <span className="block text-xs text-muted-foreground">{mediaDate(s.date)}{s.outlet !== p.outlet && ` · ${s.outlet}`}</span>
           </li>
@@ -64,6 +67,7 @@ function PersonCard({ p, open }: { p: MediaPerson; open: () => void }) {
         {p.total > p.stories.length && `Latest ${p.stories.length} of ${p.total} ${p.matched ? "matching " : ""}stories. `}
         <Out href={p.contact.url}>{p.contact.label}</Out>
       </p>
+      <Credits p={p} titles={p.stories.map(s=>s.title)} />
     </li>
   );
 }

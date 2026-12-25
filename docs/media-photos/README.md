@@ -1,0 +1,27 @@
+# Directory and profile previews
+
+Local test fixtures. Maya Reed and her reporting are fictional. Images resized and cropped under their original licenses via Wikimedia Commons.
+
+- [Kristen Welker](https://commons.wikimedia.org/wiki/File:Governor-healey-participates-in-fireside-chat-with-nh-gov-sununu_53662835948_o_%281%29.jpg) · Joshua Qualls (Massachusetts Governor's Press Office) · [Public domain](https://commons.wikimedia.org/wiki/File:Governor-healey-participates-in-fireside-chat-with-nh-gov-sununu_53662835948_o_%281%29.jpg)
+- [Margaret Brennan](https://commons.wikimedia.org/wiki/File:Margaret_Brennan_Face_the_Nation_set_%28cropped%29.jpg) · Lance Frank · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- [Nick Schifrin](https://commons.wikimedia.org/wiki/File:Nick_Schifrin_2019.jpg) · School of Media and Public Affairs at GWU · [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)
+- [Stephanie Sy](https://commons.wikimedia.org/wiki/File:Stephanie_Sy_-_USS_Kearsarge_2003.jpeg) · U.S. Navy photo by Photographer's Mate Airman Kenny Swartout. · [Public domain](https://commons.wikimedia.org/wiki/File:Stephanie_Sy_-_USS_Kearsarge_2003.jpeg)
+- [Steve Inskeep](https://commons.wikimedia.org/wiki/File:Steve_Inskeep_2023_Texas_Book_Festival.jpg) · Larry D. Moore · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- [Leila Fadel](https://commons.wikimedia.org/wiki/File:SXSW-2024-alih-OB7A0558-Leila_Fadel_02.jpg) · Fuzheado · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- [Michel Martin](https://commons.wikimedia.org/wiki/File:Michel_Martin_8220323.jpg) · Nbf2926 · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- [Ayesha Rascoe](https://commons.wikimedia.org/wiki/File:Ayesha_Rascoe_Original.jpg) · Ayeshare1 · [CC0](https://creativecommons.org/publicdomain/zero/1.0/)
+- [Nina Totenberg](https://commons.wikimedia.org/wiki/File:Nina_Totenberg_NPR_journalist.jpg) · Kenneth C. Zirkel · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- [United States Capitol](https://commons.wikimedia.org/wiki/File:US_Capitol_east_side.JPG) · Martin Falbisoner · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- [Jonathan Karl](https://commons.wikimedia.org/wiki/File:Jonathan_Karl.jpg) · JonDKarl · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- [United States Supreme Court Building](https://commons.wikimedia.org/wiki/File:Panorama_of_United_States_Supreme_Court_Building_at_Dusk.jpg) · Joe Ravi · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- [Vietnam Veterans Memorial](https://commons.wikimedia.org/wiki/File:Vietnam_Veterans_Memorial_reflection_in_low_light.jpg) · National Park Service · [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)
+- [United States Department of the Treasury](https://commons.wikimedia.org/wiki/File:U.S._Treasury_Department_Building%2C_Washington%2C_D.C_LCCN2011635063.jpg) · Carol M. Highsmith · [Public domain](https://commons.wikimedia.org/wiki/File:U.S._Treasury_Department_Building%2C_Washington%2C_D.C_LCCN2011635063.jpg)
+- [United States Department of Veterans Affairs](https://commons.wikimedia.org/wiki/File:Veterans_Administration_Building_-_Washington%2C_D.C.jpg) · APK · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- [United States Department of State](https://commons.wikimedia.org/wiki/File:United_States_Department_of_State_headquarters.jpg) · AgnosticPreachersKid · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- [Shannon Bream](https://commons.wikimedia.org/wiki/File:Shannon_Bream_WH_2025.jpg) · The White House · [Public domain](https://commons.wikimedia.org/wiki/File:Shannon_Bream_WH_2025.jpg)
+- [United States Department of Defense](https://commons.wikimedia.org/wiki/File:An_aerial_view_of_the_Pentagon%2C_Washington%2C_D.C.%2C_May_15%2C_2023.jpg) · Air Force Staff Sgt. John Wright, DOD · [Public domain](https://commons.wikimedia.org/wiki/File:An_aerial_view_of_the_Pentagon%2C_Washington%2C_D.C.%2C_May_15%2C_2023.jpg)
+- [Dana Bash](https://commons.wikimedia.org/wiki/File:DanaBash-byPhilipRomano.jpg) · PhilipRomanoPhoto · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- [Jake Tapper](https://commons.wikimedia.org/wiki/File:JakeTapper-byPhilipRomano.jpg) · PhilipRomanoPhoto · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- [Amna Nawaz](https://commons.wikimedia.org/wiki/File:Amna_Nawaz_Open_Congress_2022.jpg) · Larry D. Moore · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- [Lisa Desjardins](https://commons.wikimedia.org/wiki/File:Lisa_Desjardins_2019_cropped.jpg) · Rick Reinhard via Inter-American Dialogue · [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)
+- [Liz Landers](https://commons.wikimedia.org/wiki/File:Liz_Landers_July_2021_%28cropped%29.jpg) · Benjamin Applebaum/United States Department of Homeland Security · [Public domain](https://commons.wikimedia.org/wiki/File:Liz_Landers_July_2021_%28cropped%29.jpg)
