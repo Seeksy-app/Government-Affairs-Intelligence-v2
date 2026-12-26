@@ -11,6 +11,7 @@ export type DirectoryPage = {
   rows: PublicListing[];
   total: number;
   sources: {
+    chamber?: "House" | "Senate";
     label: string;
     url: string;
     checked: string | null;

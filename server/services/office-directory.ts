@@ -267,6 +267,7 @@ export async function publicDirectory(
   ]);
   sources.push(
     {
+      chamber: "House",
       label: house
         ? "House Clerk · Congress " + house.value.congress
         : "House Clerk",
@@ -281,6 +282,7 @@ export async function publicDirectory(
       checked: sites?.checkedAt ?? null,
     },
     {
+      chamber: "Senate",
       label: "Senate contact list",
       url: SENATE_CONTACTS_XML,
       checked: senate?.checkedAt ?? null,

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,7 +24,18 @@ export function OfficialOffices({ staff = false }: { staff?: boolean }) {
     staleTime: 60000,
   });
   const link = "font-semibold underline underline-offset-4";
-  const noSource = data && !data.sources.some((s) => s.checked && s.count);
+  const relevant = chamber ? [chamber] : ["House", "Senate"];
+  const missing = relevant.filter(
+    (c) => !data?.sources.some((s) => s.chamber === c && s.checked && s.count),
+  );
+  const noSource = data && missing.length === relevant.length;
+  const lastPage = data
+    ? Math.max(0, Math.ceil(data.total / pageSize) - 1)
+    : page;
+  useEffect(() => {
+    if (data && !isFetching && !isError && !noSource && page > lastPage)
+      setPage(lastPage);
+  }, [data, isFetching, isError, noSource, page, lastPage]);
   return (
     <section className="space-y-4 rounded-xl border bg-card p-5 text-sm shadow-sm">
       <h2 className="ga-serif text-2xl font-semibold">
@@ -115,8 +126,8 @@ export function OfficialOffices({ staff = false }: { staff?: boolean }) {
         </p>
       ))}
       <p className="text-muted-foreground">
-        Listings reflect the cited sources, not an independent confirmation of
-        service. {data?.note}
+        Confirm service with the office before relying on a listing.{" "}
+        {data?.note}
       </p>
       {isError || noSource ? (
         <p role="alert">
@@ -125,10 +136,18 @@ export function OfficialOffices({ staff = false }: { staff?: boolean }) {
             Retry
           </button>
         </p>
-      ) : !data ? (
+      ) : !data || page > lastPage ? (
         <p role="status">Checking official sources…</p>
       ) : (
         <>
+          {missing.length > 0 && (
+            <p role="alert">
+              Partial coverage. {missing.join(" and ")} listings unavailable.{" "}
+              <button className={link} onClick={() => refetch()}>
+                Retry
+              </button>
+            </p>
+          )}
           <p role="status">
             {data.total
               ? page * pageSize +

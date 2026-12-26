@@ -1,7 +1,8 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 import { publicDirectory } from "../../server/services/office-directory";
-let down = false;
+let down = false,
+  partial = false;
 const calls: string[] = [];
 const { chromium } = require("playwright"),
   assert = require("node:assert/strict");
@@ -20,6 +21,15 @@ const { chromium } = require("playwright"),
       calls.push(url.pathname);
       if (url.pathname === "/api/public-offices") {
         if (down) return route.fulfill({ status: 503, json: {} });
+        if (partial) {
+          const data = await publicDirectory("", "House", 0);
+          data.sources = data.sources.filter((s) => s.chamber !== "Senate");
+          if (url.searchParams.get("chamber") === "Senate") {
+            data.total = 0;
+            data.rows = [];
+          }
+          return route.fulfill({ json: data });
+        }
         return route.fulfill({
           json: await publicDirectory(
             url.searchParams.get("q") || "",
@@ -72,6 +82,11 @@ const { chromium } = require("playwright"),
     assert(await test("tab-legistorm").isDisabled());
     await test("tab-mine").click();
     assert(!calls.some((p) => p.includes("legistorm")));
+    partial = true;
+    await page.reload();
+    await page.getByText(/Partial coverage/).waitFor();
+    await page.getByLabel("Chamber", { exact: true }).selectOption("Senate");
+    await page.getByText(/Office listings unavailable/).waitFor();
     down = true;
     await page.reload();
     await page.getByText(/Office listings unavailable/).waitFor();
