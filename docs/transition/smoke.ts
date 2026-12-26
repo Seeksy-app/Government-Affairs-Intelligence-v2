@@ -60,8 +60,8 @@ const { chromium } = require("playwright"),
       ["House", 435],
       ["Nonvoting", 6],
       ["Continuing", 65],
-      ["Pending", 30],
-      ["State results", 5],
+      ["Pending", 25],
+      ["State results", 10],
     ] as const) {
       await page.getByLabel("Seat group").selectOption(group);
       assert.equal(await seats.locator("li").count(), count);

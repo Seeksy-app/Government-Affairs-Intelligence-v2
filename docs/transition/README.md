@@ -16,7 +16,13 @@ Read-only, separate from the 119th directory, Strategy, contacts and saved proje
 * New Jersey, Cory Booker, [official winner list](https://www.nj.gov/state/elections/assets/pdf/election-results/2026/2026-official-general-results-us-senate.pdf) p. 1, Dec 2.
 * New Mexico, Ben R Lujan, [official federal results](https://electionresults.sos.nm.gov/resultsSW.aspx?type=FED&map=CTY) updated Nov 24, 2,204 of 2,204 precincts. Verify election date if the state rolls its site forward.
 
-Official result tables and signed certifications are labeled separately. Thirty election seats remain unverified here. Pending indicates a gap in this review, not an unresolved state election. Use the [FEC guide](https://www.fec.gov/introduction-campaign-finance/election-results-and-voting-information/) to locate state findings. No candidate names substituted from incumbency, nomination or news projections.
+* AL, Barry Moore, [Certified canvass · Nov 23](https://www.sos.alabama.gov/sites/default/files/election-2026/2026StateCertificationofGeneralElectionResults-Canvassing.pdf), printed p. 3, 918,207 votes.
+* KS, Adam Hamilton, [Official totals · Nov 3 election](https://sos.ks.gov/elections/26elec/2026-General-Election-Official-Vote-Totals.pdf), p. 1, 51.17%.
+* MA, Edward J. Markey, [State election statistics · Nov 3 election](https://electionstats.state.ma.us/elections/view/173531/), U.S. Senate general election winner.
+* NE, Pete Ricketts, [State canvass · Nov 3 election](https://sos.nebraska.gov/sites/default/files/doc/elections/2026/2026_General_Canvass_Book.pdf), pp. 12–13.
+* SD, Mike Rounds, [Certified canvass · Nov 19](https://sdsos.gov/elections-voting/upcoming-elections/general-information/2026%20Election%20Assets/General/2026GeneralElectionStateCanvassandCertificate.pdf), PDF p. 2, 184,590 votes.
+
+Official result tables and signed certifications are labeled separately. Twenty-five election seats remain unverified here. Pending indicates a gap in this review, not an unresolved state election. Use the [FEC guide](https://www.fec.gov/introduction-campaign-finance/election-results-and-voting-information/) to locate state findings. No candidate names substituted from incumbency, nomination or news projections.
 
 ## Reproduction
 

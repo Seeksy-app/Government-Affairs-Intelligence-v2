@@ -7,6 +7,31 @@ const clerk = "https://clerk.house.gov/member_info/UOLM-120.pdf";
 const guide =
   "https://www.fec.gov/introduction-campaign-finance/election-results-and-voting-information/";
 const elections: Record<string, [string, string, string]> = {
+  "AL-II": [
+    "Barry Moore",
+    "Certified canvass · Nov 23",
+    "https://www.sos.alabama.gov/sites/default/files/election-2026/2026StateCertificationofGeneralElectionResults-Canvassing.pdf",
+  ],
+  "KS-II": [
+    "Adam Hamilton",
+    "Official totals · Nov 3 election",
+    "https://sos.ks.gov/elections/26elec/2026-General-Election-Official-Vote-Totals.pdf",
+  ],
+  "MA-II": [
+    "Edward J. Markey",
+    "State election statistics · Nov 3 election",
+    "https://electionstats.state.ma.us/elections/view/173531/",
+  ],
+  "NE-II": [
+    "Pete Ricketts",
+    "State canvass · Nov 3 election",
+    "https://sos.nebraska.gov/sites/default/files/doc/elections/2026/2026_General_Canvass_Book.pdf",
+  ],
+  "SD-II": [
+    "Mike Rounds",
+    "Certified canvass · Nov 19",
+    "https://sdsos.gov/elections-voting/upcoming-elections/general-information/2026%20Election%20Assets/General/2026GeneralElectionStateCanvassandCertificate.pdf",
+  ],
   "CO-II": [
     "John Hickenlooper",
     "Certified abstract · Nov 27",
@@ -100,8 +125,9 @@ export function TransitionPreview() {
         The Clerk’s December 17 unofficial list covers 435 voting seats, five
         delegates and one resident commissioner. The Senate preview separates 65
         continuing terms from 35 election seats. State results have been checked
-        for five, with 30 still unresolved here. All result dates below are in
-        2026.
+        for {rows.filter((r) => r.group === "State results").length}, with{" "}
+        {rows.filter((r) => r.group === "Pending").length} still unverified
+        here. All result dates below are in 2026.
       </p>
       <div className="flex flex-wrap gap-3">
         <Input
