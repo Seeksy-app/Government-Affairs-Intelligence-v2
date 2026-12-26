@@ -869,7 +869,7 @@ export default function StaffersPage() {
         stats={headerStats}
         actions={
           <>
-            {isAdmin && (
+            {isAdmin && staffDirectoryAvailable && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" size="icon" aria-label="Directory data (admin)" data-testid="button-directory-admin">

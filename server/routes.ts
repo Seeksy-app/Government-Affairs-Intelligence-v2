@@ -8974,7 +8974,7 @@ Format exactly: one short sentence of overview, then numbered steps, each on its
         .returning();
       if (!card) return res.status(404).json({ message: "Card not found" });
 
-      res.json(card);
+      res.json(visibleTarget(card));
     } catch (error: any) {
       res.status(500).json({ message: error.message || "Failed to update card" });
     }

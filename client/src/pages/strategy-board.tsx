@@ -553,7 +553,7 @@ function StepStrip({
     {
       label: "Add targets",
       done: hasTargets,
-      action: !hasTargets ? { label: "Suggest", onClick: onSuggest, busy: suggesting } : undefined,
+      action: staffDirectoryAvailable && !hasTargets ? { label: "Suggest", onClick: onSuggest, busy: suggesting } : undefined,
     },
     {
       label: "Map your path",
@@ -1104,7 +1104,7 @@ function StrategyKanbanBoard({
                               <DropdownMenuSeparator />
                               <DropdownMenuItem
                                 onClick={() => addToContactsMutation.mutate(card)}
-                                disabled={addToContactsMutation.isPending}
+                                disabled={!card.entityId || addToContactsMutation.isPending}
                                 data-testid={`button-add-contact-${card.id}`}
                               >
                                 <UserPlus className="mr-2 h-4 w-4" />
@@ -1404,7 +1404,7 @@ function BillInfluenceView({ prefill, onMapPath }: { prefill?: string | null; on
       if (!res.ok) throw new Error("staff search failed");
       return res.json();
     },
-    enabled: !!sponsor?.search,
+    enabled: staffDirectoryAvailable && !!sponsor?.search,
     staleTime: 300000,
   });
   const officeStaff = useMemo(
@@ -1545,10 +1545,12 @@ function BillInfluenceView({ prefill, onMapPath }: { prefill?: string | null; on
             <section>
               <SectionHeader
                 title="The sponsor's senior staff"
-                count={officeQuery.data ? officeStaff.length : null}
+                count={staffDirectoryAvailable && officeQuery.data ? officeStaff.length : null}
                 description="Usually the fastest way in. From our saved staff directory (March 2026)."
               />
-              {officeQuery.isLoading ? (
+              {!staffDirectoryAvailable || officeQuery.isError ? (
+                <p role="status" className="p-3 text-sm">{!staffDirectoryAvailable ? staffNotice : "Office staff unavailable. Check the official office directory."}</p>
+              ) : officeQuery.isLoading ? (
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                   {[0, 1, 2].map((i) => (
                     <Skeleton key={i} className="h-20 w-full rounded-xl" />

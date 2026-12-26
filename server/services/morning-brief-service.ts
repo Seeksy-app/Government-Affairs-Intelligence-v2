@@ -166,7 +166,20 @@ async function fetchRecentItems(clientId: string, windowHours: number) {
     .orderBy(desc(newsArticles.relevanceScore), desc(newsArticles.publishedAt))
     .limit(80);
 
-  return { pressReleases, articles };
+  // The relevance cap can exclude the newest publication.
+  const newest = await db.select({ publishedAt: newsArticles.publishedAt })
+    .from(newsArticles)
+    .where(
+      and(
+        eq(newsArticles.clientId, clientId),
+        isNotNull(newsArticles.publishedAt),
+        gte(newsArticles.publishedAt, since),
+      ),
+    )
+    .orderBy(desc(newsArticles.publishedAt))
+    .limit(1);
+
+  return { pressReleases, articles, newest };
 }
 
 // ─── Claude ranking call ──────────────────────────────────────────────────────
@@ -354,14 +367,14 @@ async function computeRanking(clientId: string): Promise<RankedBriefResult> {
 
   // Try 48h window first; expand to 7 days if fewer than 5 items
   let windowHours = 48;
-  let { pressReleases, articles } = await fetchRecentItems(clientId, windowHours);
+  let { pressReleases, articles, newest } = await fetchRecentItems(clientId, windowHours);
 
   if (pressReleases.length + articles.length < 5) {
     windowHours = 168; // 7 days
-    ({ pressReleases, articles } = await fetchRecentItems(clientId, windowHours));
+    ({ pressReleases, articles, newest } = await fetchRecentItems(clientId, windowHours));
   }
 
-  const latest = { news: latestPublication(articles), press: latestPublication(pressReleases) };
+  const latest = { news: latestPublication(newest), press: latestPublication(pressReleases) };
   // Combine into a flat list
   const inputItems: InputItem[] = [
     ...pressReleases.map((pr) => ({
