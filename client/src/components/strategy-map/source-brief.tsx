@@ -7,9 +7,15 @@ export function SourceBrief({ map }: { map: StrategyMap }) {
   const seen = new Set<string>();
   const groups = map.routes.map((route) =>
     routeEvidence(route).flatMap((record) => {
-      if (!record.url || !/^https:\/\/[a-z0-9.-]+\.gov\//i.test(record.url))
+      if (!record.url) return [];
+      try {
+        const url = new URL(record.url);
+        if (url.protocol !== "https:" || !url.hostname.endsWith(".gov") ||
+            url.username || url.password || url.port) return [];
+        return [{ ...record, url: url.href, route }];
+      } catch {
         return [];
-      return [{ ...record, url: record.url, route }];
+      }
     }),
   );
   const sources = Array.from(
