@@ -94,10 +94,10 @@ const CLIENT_GROUPS: NavGroup[] = [
         label: "People",
         icon: Users,
         pages: [
+          page("Members of Congress", "/network", Landmark, "network"),
+          page("Staff Directory", "/staffers", Briefcase, "staffers"),
           page("Contacts", "/contacts", Users, "contacts"),
           page("Your Clients", "/onboarding?step=clients", Building2, "firm-clients"),
-          page("Staff Directory", "/staffers", Briefcase, "staffers"),
-          page("Members of Congress", "/network", Landmark, "network"),
           page("Media Directory", "/media", Mic, "media"),
           page("Power Search", "/power-search", Zap, "power-search"),
           page("Client Portals", "/portals", Share2, "portals"),
