@@ -1,3 +1,4 @@
+import { SourceBrief } from "./source-brief";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -368,6 +369,7 @@ export function MapResults({ view, boards, onOpenBoard }: { view: View; boards: 
             <p key={l} className="font-medium text-foreground" data-testid="map-limit">{l}</p>
           ))}
         </div>
+        {!problem && <SourceBrief map={map} />}
         {map.contacts && <OfficeContacts list={map.contacts} />}
         <RouteCards map={map} active={selected.kind === "route" ? selected.route : null} onSelect={select} />
         <div className="grid items-start gap-4 min-[1440px]:grid-cols-[minmax(0,1fr)_minmax(350px,410px)] min-[1440px]:grid-rows-[auto_1fr]">

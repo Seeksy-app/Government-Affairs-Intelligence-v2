@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
-import { Redirect, useLocation, useSearch } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -502,10 +502,10 @@ export default function MorningBriefPage() {
   const [welcome, setWelcome] = useState(() => new URLSearchParams(search).get("welcome") === "1");
 
   // Onboarding answers decide what's on this page.
-  const { data: setup } = useFirmSetup();
+  const { data: setup, isError: setupFailed } = useFirmSetup();
   const prefs = setup?.profile?.onboarding ?? {};
   const weatherPref = prefs.weather ?? "often";
-  const showMarkets = !prefs.markets || prefs.markets === "yes";
+  const showMarkets = prefs.markets === "yes";
 
   const { data: userRole } = useQuery<UserRole>({
     queryKey: ["/api/user/role"],
@@ -535,7 +535,7 @@ export default function MorningBriefPage() {
       }
       return res.json();
     },
-    enabled: !!effectiveClientId,
+    enabled: !!effectiveClientId && (setupFailed || (!!setup && !setup.needsOnboarding)),
     staleTime: 10 * 60 * 1000, // match server-side cache TTL
     retry: 1, // fail fast — surface the error instead of minutes of skeleton
   });
@@ -617,8 +617,21 @@ export default function MorningBriefPage() {
   const watching = brief?.worthWatching ?? [];
   const watchingShown = showAllWatching ? watching : watching.slice(0, WATCHING_SHOWN);
 
-  // A firm with no profile can't have a brief yet: set it up first.
-  if (setup?.needsOnboarding) return <Redirect to="/onboarding" />;
+  if (setup?.needsOnboarding) return (
+    <WorkspacePage>
+      <section className="rounded-xl bg-[#14253d] p-6 text-white sm:p-10">
+        <p className="text-sm font-semibold text-amber-200">{setup.firmName || "Your office"} · Today</p>
+        <h1 className="ga-serif mt-4 text-4xl">What do you need to brief today?</h1>
+        <p className="my-5 max-w-xl leading-relaxed">Ask a public research question, compare sources on the Strategy Map and take the links into a draft. Work for your own office or choose an available client.</p>
+        <Button variant="secondary" onClick={() => navigate("/strategy")}>Open Strategy Map</Button>
+      </section>
+      <section className="rounded-xl border bg-card p-6">
+        <h2 className="ga-serif text-2xl">Personalize your daily briefing</h2>
+        <p className="my-3 text-muted-foreground">Choose what Today should monitor. You can set this up after exploring the map.</p>
+        <Button variant="outline" onClick={() => navigate("/onboarding")}>Set up Today</Button>
+      </section>
+    </WorkspacePage>
+  );
 
   return (
     <WorkspacePage>
@@ -643,13 +656,14 @@ export default function MorningBriefPage() {
             {windowHours ? ` the last ${windowHours} hours of` : ""} news and agency press releases.
           </>
         }
-        action={
-          brief && (
+        action={<div className="flex flex-wrap gap-2">
+          <Button onClick={() => navigate("/strategy")}>Open Strategy Map</Button>
+          {brief && (
             <Button variant="outline" className="text-[13px]" disabled={refreshing} onClick={handleRefresh} data-testid="button-refresh-brief">
               <RefreshCw className={refreshing ? "animate-spin" : ""} />
               {refreshing ? "Refreshing…" : `Refresh · ${generatedAt}`}
             </Button>
-          )
+          )}</div>
         }
       />
 
