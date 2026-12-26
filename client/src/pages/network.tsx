@@ -1,3 +1,4 @@
+import { TransitionPreview } from "./transition-preview";
 import { staffDirectoryAvailable } from "@shared/source-policy";
 import { OfficialOffices } from "@/components/official-offices";
 import { useState, useMemo, useEffect } from "react";
@@ -1563,6 +1564,7 @@ Focus on: Chief of Staff, Legislative Director, Communications Director, Press S
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="h-auto max-w-full flex-wrap justify-start">
           <TabsTrigger value="official">Official offices</TabsTrigger>
+          <TabsTrigger value="transition">120th preview</TabsTrigger>
           <TabsTrigger value="network" data-testid="tab-network">
             <Users className="h-4 w-4 mr-2" />
             Network
@@ -1578,6 +1580,7 @@ Focus on: Chief of Staff, Legislative Director, Communications Director, Press S
         </TabsList>
 
         <TabsContent value="official"><OfficialOffices /></TabsContent>
+        <TabsContent value="transition"><TransitionPreview /></TabsContent>
         <TabsContent value="network" className="space-y-6 mt-4">
 
       {/* Members Search Section */}
