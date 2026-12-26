@@ -1,3 +1,4 @@
+import { ProjectReview } from "@/components/project-review";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
@@ -114,7 +115,8 @@ export default function MatterDetailPage() {
     queryKey: ["/api/matters", matterId, "documents"],
     enabled: !!matter,
   });
-  const documents = docsQuery.data ?? [];
+  const invalidScope = docsQuery.data?.some(doc => doc.clientId !== matter?.clientId || doc.matterId !== matterId);
+  const documents = invalidScope ? [] : docsQuery.data ?? [];
 
   const convsQuery = useQuery<ResearchConversation[]>({
     queryKey: ["/api/matters", matterId, "conversations"],
@@ -487,6 +489,9 @@ export default function MatterDetailPage() {
         }
       />
 
+      {matter && matter.id === matterId && !invalidScope && docsQuery.isSuccess && (
+        <ProjectReview matter={matter} documents={documents} busy={docsQuery.isFetching} refresh={() => void docsQuery.refetch()} />
+      )}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-6">
           <section className="rounded-xl border bg-card p-4 shadow-sm" aria-labelledby="docs-heading">
@@ -497,7 +502,7 @@ export default function MatterDetailPage() {
             />
             {docsQuery.isLoading || !matter ? (
               <ListSkeleton rows={3} />
-            ) : docsQuery.isError ? (
+            ) : docsQuery.isError || invalidScope ? (
               <InlineRetry label="We couldn't load the documents." onRetry={() => docsQuery.refetch()} />
             ) : documents.length === 0 ? (
               <div className="rounded-lg border border-dashed px-4 py-6 text-center" data-testid="empty-documents">
