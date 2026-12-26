@@ -2122,6 +2122,9 @@ export async function registerRoutes(
         return res.status(404).json({ message: "Matter not found" });
       }
       const docs = await storage.getResearchDocuments(req.params.matterId);
+      if (docs.some(doc => doc.clientId !== clientId || doc.matterId !== matter.id)) {
+        return res.status(403).json({ message: "Project documents unavailable" });
+      }
       res.json(docs);
     } catch (error) {
       console.error("Error getting documents:", error);
