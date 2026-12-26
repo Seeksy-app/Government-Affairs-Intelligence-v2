@@ -1,3 +1,4 @@
+import { publicationWindow, registerSources } from "@shared/publication-window";
 import { buckets, latestPublication } from "@shared/brief-trust";
 import Anthropic from "@anthropic-ai/sdk";
 import { db } from "../db";
@@ -9,7 +10,7 @@ import {
   firmClients,
 } from "@shared/schema";
 import { TRIGGERS } from "@shared/onboarding";
-import { eq, gte, and, ilike, or, desc, isNotNull } from "drizzle-orm";
+import { eq, between, inArray, notInArray, isNull, and, ilike, or, desc, isNotNull } from "drizzle-orm";
 import { agencySlugsFor } from "./government-press-service";
 
 const MODEL = "claude-sonnet-4-6";
@@ -44,7 +45,7 @@ export interface RankedBriefResult {
   worthWatching: RankedItem[];
   generatedAt: string;
   cachedSnapshot?: boolean;
-  latest: { news: string | null; press: string | null };
+  latest: { news: string | null; newsSource?: string | null; press: string | null };
   scoringMetadata: {
     totalItemsConsidered: number;
     highRelevanceCount: number;
@@ -122,8 +123,20 @@ async function getClientProfile(clientId: string) {
 
 // ─── Fetch recent items, with fallback window ─────────────────────────────────
 
-async function fetchRecentItems(clientId: string, windowHours: number) {
-  const since = new Date(Date.now() - windowHours * 60 * 60 * 1000);
+async function fetchRecentItems(clientId: string, windowHours: number, now: Date) {
+  const { since, firstDay, lastDay } = publicationWindow(now, windowHours);
+  // Bound both queries before relevance ranking and LIMIT. Include undetermined
+  // outlets as ordinary timestamps (SQL NOT IN does not match NULL).
+  const eligibleNews = and(
+    eq(newsArticles.clientId, clientId),
+    or(
+      and(inArray(newsArticles.source, registerSources), between(newsArticles.publishedAt, firstDay, lastDay)),
+      and(
+        or(isNull(newsArticles.source), notInArray(newsArticles.source, registerSources)),
+        between(newsArticles.publishedAt, since, now),
+      ),
+    ),
+  );
 
   const pressReleases = await db
     .select({
@@ -138,7 +151,7 @@ async function fetchRecentItems(clientId: string, windowHours: number) {
     .where(
       and(
         isNotNull(governmentPressReleases.publishedAt),
-        gte(governmentPressReleases.publishedAt, since),
+        between(governmentPressReleases.publishedAt, since, now),
       ),
     )
     .orderBy(desc(governmentPressReleases.publishedAt));
@@ -156,26 +169,14 @@ async function fetchRecentItems(clientId: string, windowHours: number) {
       relevanceScore: newsArticles.relevanceScore,
     })
     .from(newsArticles)
-    .where(
-      and(
-        eq(newsArticles.clientId, clientId),
-        isNotNull(newsArticles.publishedAt),
-        gte(newsArticles.publishedAt, since),
-      ),
-    )
+    .where(eligibleNews)
     .orderBy(desc(newsArticles.relevanceScore), desc(newsArticles.publishedAt))
     .limit(80);
 
   // The relevance cap can exclude the newest publication.
-  const newest = await db.select({ publishedAt: newsArticles.publishedAt })
+  const newest = await db.select({ publishedAt: newsArticles.publishedAt, source: newsArticles.source })
     .from(newsArticles)
-    .where(
-      and(
-        eq(newsArticles.clientId, clientId),
-        isNotNull(newsArticles.publishedAt),
-        gte(newsArticles.publishedAt, since),
-      ),
-    )
+    .where(eligibleNews)
     .orderBy(desc(newsArticles.publishedAt))
     .limit(1);
 
@@ -366,15 +367,16 @@ async function computeRanking(clientId: string): Promise<RankedBriefResult> {
   }
 
   // Try 48h window first; expand to 7 days if fewer than 5 items
+  const now = new Date();
   let windowHours = 48;
-  let { pressReleases, articles, newest } = await fetchRecentItems(clientId, windowHours);
+  let { pressReleases, articles, newest } = await fetchRecentItems(clientId, windowHours, now);
 
   if (pressReleases.length + articles.length < 5) {
     windowHours = 168; // 7 days
-    ({ pressReleases, articles, newest } = await fetchRecentItems(clientId, windowHours));
+    ({ pressReleases, articles, newest } = await fetchRecentItems(clientId, windowHours, now));
   }
 
-  const latest = { news: latestPublication(newest), press: latestPublication(pressReleases) };
+  const latest = { news: latestPublication(newest), newsSource: newest[0]?.source, press: latestPublication(pressReleases) };
   // Combine into a flat list
   const inputItems: InputItem[] = [
     ...pressReleases.map((pr) => ({

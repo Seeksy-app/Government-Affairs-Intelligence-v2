@@ -1,3 +1,4 @@
+import { easternDay, registerDate } from "@shared/publication-window";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -64,9 +65,11 @@ const TAB_TITLES: Record<string, string> = {
 
 // Federal Register items carry the date they publish, often tomorrow, which
 // read as "in about 7 hours". Say when they publish instead.
-function storyWhen(publishedAt: string | Date) {
+function storyWhen(publishedAt: string | Date, source: string | null) {
   const d = new Date(publishedAt);
   if (isNaN(d.getTime())) return "";
+  const day = registerDate(source, d);
+  if (day) return (day > easternDay(new Date()) ? "Publishes " : "Published ") + day;
   if (d.getTime() > Date.now()) return `Publishes ${format(d, "MMM d")}`;
   return formatDistanceToNow(d, { addSuffix: true });
 }
@@ -122,7 +125,7 @@ function FeaturedStory({ article, isNew, onOpen }: { article: NewsArticle; isNew
         <SourceTile source={article.source} />
         <span className="min-w-0">
           <span className="block truncate font-semibold text-foreground/80">{article.source}</span>
-          {article.publishedAt && <span>{storyWhen(article.publishedAt)}</span>}
+          {article.publishedAt && <span>{storyWhen(article.publishedAt, article.source)}</span>}
         </span>
         {article.url && <ExternalLink className="ml-auto h-4 w-4 shrink-0 opacity-60 group-hover:text-primary group-hover:opacity-100" />}
       </div>
@@ -1182,7 +1185,7 @@ export default function News() {
                           {article.publishedAt && (
                             <span className="text-xs text-muted-foreground flex items-center gap-1">
                               <Clock className="h-3 w-3" />
-                              {storyWhen(article.publishedAt)}
+                              {storyWhen(article.publishedAt, article.source)}
                             </span>
                           )}
                         </div>
