@@ -254,7 +254,7 @@ function AuthenticatedLayout() {
 
   return (
     <>
-      <div className="flex h-screen w-full">
+      <div className="flex h-screen w-full supports-[height:100dvh]:h-[100dvh]">
         <AppNav />
         <MobileNav open={mobileNavOpen} onOpenChange={setMobileNavOpen} />
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -324,9 +324,9 @@ function AuthenticatedLayout() {
           </header>
           {/* relative: hidden screen-reader text (sr-only) is absolutely positioned, and without
               this it escapes the scroll area and adds blank space below the whole app. */}
-          <main className="relative flex-1 overflow-auto">
-            {/* Keyed by route so a crash on one page doesn't stick after navigating away. */}
-            <ErrorBoundary key={location}>
+          {/* Start each route with a fresh scroll boundary, even after a long feed. */}
+          <main key={location} className="relative min-h-0 flex-1 overflow-auto overscroll-y-contain">
+            <ErrorBoundary>
               <AuthenticatedRouter />
             </ErrorBoundary>
           </main>

@@ -104,15 +104,15 @@ const CLIENT_GROUPS: NavGroup[] = [
         ],
       },
       single("research", "Research", page("Research Projects", "/matters", FolderOpen, "matters")),
+      single("cards", "Cards", page("Cards", "/cards", Layers, "cards")),
       {
         key: "briefings",
         label: "Briefings",
-        icon: Layers,
+        icon: MessageCircleQuestion,
         count: { feed: "questions", label: "new answers" },
         pages: [
           page("Should I be worried?", "/briefs", MessageCircleQuestion, "briefs"),
           page("New brief", "/briefs/new", ScrollText, "new-brief"),
-          page("Topic Cards", "/cards", Layers, "cards"),
         ],
       },
     ],
@@ -483,7 +483,7 @@ export function AppNav() {
                   menuOpen={menu === item.key}
                   onToggleMenu={() => setMenu(menu === item.key ? null : item.key)}
                   // The page you're on has nothing unseen.
-                  count={item.count && (current !== item.key || (item.key === "briefings" && isActiveUrl(location, "/cards"))) ? counts[item.count.feed] ?? 0 : 0}
+                  count={item.count && current !== item.key ? counts[item.count.feed] ?? 0 : 0}
                   location={location}
                 >
                   {/* Overlays the page instead of pushing it. */}
