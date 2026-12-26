@@ -6,7 +6,7 @@ import { seedDatabase } from "./seed";
 import { runAutoSync } from "./services/social-tracker";
 import { initializeRssFeeds, aggregateAllNews, saveArticlesToDatabase, getClientRelevanceContext, rescoreRecentArticles } from "./services/news-aggregation";
 import { syncHouseDirectoryToDb, getDirectoryStats } from "./services/house-directory-service";
-import { resumeInterruptedSync } from "./services/legistorm-service";
+
 import { db } from "./db";
 import { clients, platformModules } from "@shared/schema";
 import { eq } from "drizzle-orm";
@@ -223,11 +223,7 @@ app.use((req, res, next) => {
         setInterval(runBillAlerts, SIX_HOURS);
         log("Bill alert sync scheduled (every 6 hours)");
 
-        // Congressional staff directory (LegiStorm) — weekly refresh at night
-        // U.S. Eastern; logs under [legistorm]. Render only.
-        import("./services/legistorm-scheduler")
-          .then(({ startLegistormScheduler }) => startLegistormScheduler())
-          .catch((err) => console.error("[legistorm] scheduler failed to start:", err));
+        // LegiStorm refresh is suspended pending rights review.
 
         // AI Affairs — weekly LegiScan AI-bill search + Congress.gov sponsors;
         // logs under [ai-affairs]. Render only.
@@ -251,18 +247,6 @@ app.use((req, res, next) => {
           console.error("House directory auto-sync error:", error);
         }
       }, 5000);
-
-      // Auto-resume interrupted LegiStorm syncs or start sync if database is incomplete
-      setTimeout(async () => {
-        try {
-          const resumed = await resumeInterruptedSync();
-          if (resumed) {
-            log("LegiStorm sync auto-resumed on startup");
-          }
-        } catch (error) {
-          console.error("LegiStorm auto-resume error:", error);
-        }
-      }, 8000);
 
       // Initialize RSS feeds and run initial news aggregation
       setTimeout(async () => {

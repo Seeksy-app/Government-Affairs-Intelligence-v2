@@ -1,3 +1,4 @@
+import {staffNotice,staffDirectoryAvailable} from "@shared/source-policy";
 import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -81,7 +82,7 @@ export default function BillMappingPage() {
   });
 
   const { data: legistormData } = useQuery<{ staffers: LegistormStaffer[] }>({
-    queryKey: ["/api/legistorm/staffers?limit=500"],
+    queryKey: ["/api/legistorm/staffers?limit=500"], enabled: staffDirectoryAvailable,
   });
   const legistormStaffers = legistormData?.staffers || [];
 
@@ -148,11 +149,11 @@ export default function BillMappingPage() {
         icon="bills"
         eyebrow="Legislation"
         title="Bill Mapping"
-        description="Map staffers to the legislation they shaped across their careers."
+        description={staffNotice}
         className="mb-0"
         actions={
           <>
-            <Button onClick={() => setShowAiDialog(true)} variant="outline" data-testid="button-ai-discover">
+            <Button onClick={() => setShowAiDialog(true)} variant="outline" disabled={!staffDirectoryAvailable} data-testid="button-ai-discover">
               <Search className="w-4 h-4 mr-2" />
               Discover connections
             </Button>
@@ -353,10 +354,10 @@ function EmptyState({ onAdd, onAiDiscover }: { onAdd: () => void; onAiDiscover: 
       </div>
       <h3 className="mt-4 text-sm font-semibold">No staffer–bill connections yet</h3>
       <p className="mt-1 max-w-md text-sm text-muted-foreground">
-        Map staffers to the bills they worked on — link them by hand, or discover connections from LegiStorm and Congress.gov.
+        Link a documented role to a bill manually or from your contacts.
       </p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
-        <Button variant="outline" size="sm" onClick={onAiDiscover} data-testid="button-empty-ai">
+        <Button variant="outline" size="sm" onClick={onAiDiscover} disabled={!staffDirectoryAvailable} data-testid="button-empty-ai">
           <Search className="w-4 h-4 mr-2" />
           Discover connections
         </Button>
@@ -700,7 +701,7 @@ function AddAssociationDialog({ open, onOpenChange, trackedBills, contacts }: {
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Link Staffers to Bill</DialogTitle>
-          <DialogDescription>Create connections between political staffers and legislation they worked on. Select multiple staffers from LegiStorm or Contacts.</DialogDescription>
+          <DialogDescription>Create connections between political staffers and legislation they worked on. Use your own records or contacts.</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
@@ -709,7 +710,7 @@ function AddAssociationDialog({ open, onOpenChange, trackedBills, contacts }: {
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant={stafferSource === "manual" ? "default" : "outline"} onClick={() => { setStafferSource("manual"); setSelectedStaffers([]); }} data-testid="button-source-manual">Manual</Button>
               <Button size="sm" variant={stafferSource === "contact" ? "default" : "outline"} onClick={() => { setStafferSource("contact"); setSelectedStaffers([]); setStafferName(""); }} data-testid="button-source-contact">From Contacts</Button>
-              <Button size="sm" variant={stafferSource === "legistorm" ? "default" : "outline"} onClick={() => { setStafferSource("legistorm"); setSelectedStaffers([]); setStafferName(""); }} data-testid="button-source-legistorm">LegiStorm</Button>
+              <Button size="sm" variant={stafferSource === "legistorm" ? "default" : "outline"} onClick={() => { setStafferSource("legistorm"); setSelectedStaffers([]); setStafferName(""); }} disabled={!staffDirectoryAvailable} data-testid="button-source-legistorm">LegiStorm</Button>
             </div>
           </div>
 
@@ -1054,7 +1055,7 @@ function AiDiscoverDialog({ open, onOpenChange, trackedBills, contacts, legistor
                     size="sm"
                     variant={stafferSource === "legistorm" ? "default" : "outline"}
                     onClick={() => { setStafferSource("legistorm"); setSelectedStafferId(""); setStafferSearch(""); }}
-                    data-testid="button-source-legistorm"
+                    disabled={!staffDirectoryAvailable} data-testid="button-source-legistorm"
                   >
                     LegiStorm Directory
                   </Button>

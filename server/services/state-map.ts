@@ -1,3 +1,4 @@
+import { staffDirectoryAvailable } from "@shared/source-policy";
 import { eq, sql } from "drizzle-orm";
 import { db } from "../db";
 import { clientProfiles, contacts, trackedBills } from "@shared/schema";
@@ -117,6 +118,7 @@ async function femaYear(): Promise<{ rows: Declaration[]; ok: boolean }> {
 let staffCache: { counts: Record<string, number>; at: number } | null = null;
 
 async function staffByState(): Promise<Record<string, number>> {
+  if (!staffDirectoryAvailable) return {};
   if (staffCache && Date.now() - staffCache.at < STAFF_TTL_MS) return staffCache.counts;
   const { rows } = await db.execute(sql`
     select state, count(*)::int as n from legistorm_staffers

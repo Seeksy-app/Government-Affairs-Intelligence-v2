@@ -1,3 +1,4 @@
+import { staffDirectoryAvailable, staffNotice } from "@shared/source-policy";
 import { useCallback, useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -552,7 +553,7 @@ function StepStrip({
     {
       label: "Add targets",
       done: hasTargets,
-      action: !hasTargets ? { label: "Suggest", onClick: onSuggest, busy: suggesting } : undefined,
+      action: staffDirectoryAvailable && !hasTargets ? { label: "Suggest", onClick: onSuggest, busy: suggesting } : undefined,
     },
     {
       label: "Map your path",
@@ -879,8 +880,8 @@ function StrategyKanbanBoard({
               variant="outline"
               className="text-[13px]"
               onClick={() => suggestMutation.mutate()}
-              disabled={suggestMutation.isPending || boardKeywords.length === 0}
-              title={boardKeywords.length === 0 ? "Add keywords to this board to enable suggestions" : undefined}
+              disabled={!staffDirectoryAvailable || suggestMutation.isPending || boardKeywords.length === 0}
+              title={!staffDirectoryAvailable ? staffNotice : boardKeywords.length === 0 ? "Add keywords to this board to enable suggestions" : undefined}
               data-testid="button-ai-suggest"
             >
               {suggestMutation.isPending ? <Loader2 className="animate-spin" /> : <UserPlus />}
@@ -1103,7 +1104,7 @@ function StrategyKanbanBoard({
                               <DropdownMenuSeparator />
                               <DropdownMenuItem
                                 onClick={() => addToContactsMutation.mutate(card)}
-                                disabled={addToContactsMutation.isPending}
+                                disabled={!card.entityId || addToContactsMutation.isPending}
                                 data-testid={`button-add-contact-${card.id}`}
                               >
                                 <UserPlus className="mr-2 h-4 w-4" />
@@ -1177,7 +1178,7 @@ function StrategyKanbanBoard({
                     </DialogHeader>
                     <div className="space-y-3">
                       <Input
-                        placeholder="Search staffers..."
+                        disabled={!staffDirectoryAvailable} placeholder={staffDirectoryAvailable ? "Search staffers..." : "Staff search paused"}
                         value={addCardSearch}
                         onChange={(e) => setAddCardSearch(e.target.value)}
                         data-testid="input-add-card-search"
@@ -1403,7 +1404,7 @@ function BillInfluenceView({ prefill, onMapPath }: { prefill?: string | null; on
       if (!res.ok) throw new Error("staff search failed");
       return res.json();
     },
-    enabled: !!sponsor?.search,
+    enabled: staffDirectoryAvailable && !!sponsor?.search,
     staleTime: 300000,
   });
   const officeStaff = useMemo(
@@ -1544,10 +1545,12 @@ function BillInfluenceView({ prefill, onMapPath }: { prefill?: string | null; on
             <section>
               <SectionHeader
                 title="The sponsor's senior staff"
-                count={officeQuery.data ? officeStaff.length : null}
+                count={staffDirectoryAvailable && officeQuery.data ? officeStaff.length : null}
                 description="Usually the fastest way in. From our saved staff directory (March 2026)."
               />
-              {officeQuery.isLoading ? (
+              {!staffDirectoryAvailable || officeQuery.isError ? (
+                <p role="status" className="p-3 text-sm">{!staffDirectoryAvailable ? staffNotice : "Office staff unavailable. Check the official office directory."}</p>
+              ) : officeQuery.isLoading ? (
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                   {[0, 1, 2].map((i) => (
                     <Skeleton key={i} className="h-20 w-full rounded-xl" />
@@ -2425,7 +2428,8 @@ export default function StrategyBoardPage() {
         </p>
       )}
 
-      {activeView === "access" && <AccessMappingBoard />}
+      {!staffDirectoryAvailable && <p role="status" className="rounded-lg border bg-card p-3 text-sm">{staffNotice} <a className="underline" href="/network">Browse members</a> · <a className="underline" href="/strategy">Use the public-source map</a></p>}
+      {staffDirectoryAvailable && activeView === "access" && <AccessMappingBoard />}
       {activeView === "kanban" && (
         <StrategyKanbanBoard
           onMapPath={goToPathFinder}
@@ -2436,10 +2440,10 @@ export default function StrategyBoardPage() {
         />
       )}
       {activeView === "bill-influence" && <BillInfluenceView prefill={billPrefill} onMapPath={goToPathFinder} />}
-      {activeView === "pathfinder" && (
+      {staffDirectoryAvailable && activeView === "pathfinder" && (
         <NetworkPathFinder prefill={pathfinderPrefill} onLookUpBill={goToBill} onOpenPipeline={() => setActiveView("kanban")} />
       )}
-      {activeView === "power-grid" && <PowerGridDashboard onMapPath={goToPathFinder} />}
+      {staffDirectoryAvailable && activeView === "power-grid" && <PowerGridDashboard onMapPath={goToPathFinder} />}
     </StrategyFrame>
   );
 }

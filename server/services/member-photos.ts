@@ -1,3 +1,4 @@
+import { staffDirectoryAvailable } from "@shared/source-policy";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { US_STATES } from "@shared/bill-label";
@@ -70,6 +71,7 @@ function matchMember(name: string, state: string | null, chamber: string | null,
 }
 
 async function build(): Promise<Record<string, string>> {
+  if (!staffDirectoryAvailable) return {};
   const apiKey = process.env.CONGRESS_API_KEY;
   if (!apiKey) return {};
   const roster = await new CongressAPI(apiKey).getCurrentMembersCached();

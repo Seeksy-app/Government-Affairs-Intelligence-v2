@@ -1,3 +1,4 @@
+import { buckets, latestPublication } from "@shared/brief-trust";
 import Anthropic from "@anthropic-ai/sdk";
 import { db } from "../db";
 import {
@@ -6,7 +7,6 @@ import {
   clientProfiles,
   clients,
   firmClients,
-  legistormStaffers,
 } from "@shared/schema";
 import { TRIGGERS } from "@shared/onboarding";
 import { eq, gte, and, ilike, or, desc, isNotNull } from "drizzle-orm";
@@ -43,6 +43,8 @@ export interface RankedBriefResult {
   highRelevance: RankedItem[];
   worthWatching: RankedItem[];
   generatedAt: string;
+  cachedSnapshot?: boolean;
+  latest: { news: string | null; press: string | null };
   scoringMetadata: {
     totalItemsConsidered: number;
     highRelevanceCount: number;
@@ -164,7 +166,20 @@ async function fetchRecentItems(clientId: string, windowHours: number) {
     .orderBy(desc(newsArticles.relevanceScore), desc(newsArticles.publishedAt))
     .limit(80);
 
-  return { pressReleases, articles };
+  // The relevance cap can exclude the newest publication.
+  const newest = await db.select({ publishedAt: newsArticles.publishedAt })
+    .from(newsArticles)
+    .where(
+      and(
+        eq(newsArticles.clientId, clientId),
+        isNotNull(newsArticles.publishedAt),
+        gte(newsArticles.publishedAt, since),
+      ),
+    )
+    .orderBy(desc(newsArticles.publishedAt))
+    .limit(1);
+
+  return { pressReleases, articles, newest };
 }
 
 // ─── Claude ranking call ──────────────────────────────────────────────────────
@@ -295,62 +310,6 @@ async function callClaudeForRanking(
     .filter((r): r is ClaudeRanking => r !== null);
 }
 
-// ─── "Who to focus on" lookup ─────────────────────────────────────────────────
-
-async function findRelevantStaffers(
-  committees: string[],
-  itemTitle: string,
-): Promise<FocusPerson[]> {
-  if (committees.length === 0) return [];
-
-  // Build ilike conditions: match currentOffice against each committee keyword
-  // Also try matching on the item title words against careerResearch/currentOffice
-  const titleWords = itemTitle
-    .split(/\s+/)
-    .filter((w) => w.length > 4)
-    .slice(0, 5);
-
-  const committeeConditions = committees.map((c) =>
-    ilike(legistormStaffers.currentOffice, `%${c}%`),
-  );
-
-  const titleConditions = titleWords.map((w) =>
-    or(
-      ilike(legistormStaffers.currentOffice, `%${w}%`),
-      ilike(legistormStaffers.currentTitle, `%${w}%`),
-    ),
-  );
-
-  const allConditions = [...committeeConditions, ...titleConditions].filter(
-    Boolean,
-  );
-
-  if (allConditions.length === 0) return [];
-
-  const rows = await db
-    .select({
-      fullName: legistormStaffers.fullName,
-      currentTitle: legistormStaffers.currentTitle,
-      currentOffice: legistormStaffers.currentOffice,
-      currentMemberName: legistormStaffers.currentMemberName,
-    })
-    .from(legistormStaffers)
-    .where(
-      and(
-        eq(legistormStaffers.isCurrentStaff, true),
-        or(...allConditions),
-      ),
-    )
-    .limit(3);
-
-  return rows.map((r) => ({
-    name: r.fullName,
-    title: r.currentTitle ?? "",
-    office: r.currentOffice ?? r.currentMemberName ?? "",
-  }));
-}
-
-// ─── Main export ──────────────────────────────────────────────────────────────
 
 // Stale-while-revalidate: a ranking up to 12 hours old is served instantly
 // (Today never waits on a Claude call just because 10 minutes passed) and
@@ -379,7 +338,7 @@ export async function rankItemsForClient(clientId: string, opts: { fresh?: boole
   const stale = cache.get(clientId);
   if (stale && Date.now() - stale.cachedAt <= STALE_OK_MS) {
     refreshRanking(clientId).catch((err) => console.error(`[morning-brief] background refresh for ${clientId} failed:`, err.message));
-    return stale.result;
+    return { ...stale.result, cachedSnapshot: true };
   }
   return refreshRanking(clientId);
 }
@@ -408,13 +367,14 @@ async function computeRanking(clientId: string): Promise<RankedBriefResult> {
 
   // Try 48h window first; expand to 7 days if fewer than 5 items
   let windowHours = 48;
-  let { pressReleases, articles } = await fetchRecentItems(clientId, windowHours);
+  let { pressReleases, articles, newest } = await fetchRecentItems(clientId, windowHours);
 
   if (pressReleases.length + articles.length < 5) {
     windowHours = 168; // 7 days
-    ({ pressReleases, articles } = await fetchRecentItems(clientId, windowHours));
+    ({ pressReleases, articles, newest } = await fetchRecentItems(clientId, windowHours));
   }
 
+  const latest = { news: latestPublication(newest), press: latestPublication(pressReleases) };
   // Combine into a flat list
   const inputItems: InputItem[] = [
     ...pressReleases.map((pr) => ({
@@ -445,7 +405,7 @@ async function computeRanking(clientId: string): Promise<RankedBriefResult> {
       watchlistTopics: profile.watchlistTopics ?? [],
       highRelevance: [],
       worthWatching: [],
-      generatedAt: new Date().toISOString(),
+      latest, generatedAt: new Date().toISOString(),
       scoringMetadata: {
         totalItemsConsidered: 0,
         highRelevanceCount: 0,
@@ -527,31 +487,8 @@ async function computeRanking(clientId: string): Promise<RankedBriefResult> {
   // Sort by score descending
   scored.sort((a, b) => b.score - a.score);
 
-  // Bucket into high/worth-watching
-  let highRelevanceRaw = scored.filter((i) => i.score >= 70);
-  let worthWatchingRaw = scored.filter((i) => i.score >= 40 && i.score < 70);
-
-  // Fallback: if nothing reached 70, promote the best "worth watching" items
-  // — never unscored filler (Claude omits items below 40 entirely).
-  if (highRelevanceRaw.length === 0 && worthWatchingRaw.length > 0) {
-    highRelevanceRaw = worthWatchingRaw.slice(0, 3);
-    worthWatchingRaw = worthWatchingRaw.slice(3);
-  }
-
-  // Cap sizes
-  const highRelevanceCapped = highRelevanceRaw.slice(0, 5);
-  const worthWatchingCapped = worthWatchingRaw.slice(0, 10);
-
-  // "Who to focus on" for high-relevance items only
-  const highRelevance: RankedItem[] = await Promise.all(
-    highRelevanceCapped.map(async (item) => ({
-      ...item,
-      whoToFocusOn: await findRelevantStaffers(
-        profile.relevantCommittees,
-        item.title,
-      ),
-    })),
-  );
+  const { high, watch: worthWatchingCapped } = buckets(scored);
+  const highRelevance: RankedItem[] = high.map(item => ({ ...item, whoToFocusOn: [] }));
 
   const worthWatching: RankedItem[] = worthWatchingCapped.map((item) => ({
     ...item,
@@ -565,7 +502,7 @@ async function computeRanking(clientId: string): Promise<RankedBriefResult> {
     watchlistTopics: profile.watchlistTopics,
     highRelevance,
     worthWatching,
-    generatedAt: new Date().toISOString(),
+    latest, generatedAt: new Date().toISOString(),
     scoringMetadata: {
       totalItemsConsidered: inputItems.length,
       highRelevanceCount: highRelevance.length,

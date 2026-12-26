@@ -1,3 +1,4 @@
+import { staffDirectoryAvailable } from "@shared/source-policy";
 // Grounded AI chat: Claude with tool access to the platform's own data.
 //
 // The old chat answered every question from the model's (stale) general
@@ -46,6 +47,7 @@ async function searchStafferDirectory(input: {
   current_only?: boolean;
   limit?: number;
 }): Promise<DirectoryStaffer[]> {
+  if (!staffDirectoryAvailable) return [];
   const limit = Math.min(Math.max(input.limit ?? 15, 1), 40);
   const conditions = [];
 
@@ -174,7 +176,7 @@ export async function groundedChat(
       model: AI_MODELS.anthropic,
       max_tokens: opts.maxTokens ?? 2000,
       system: system || undefined,
-      tools: [STAFFER_TOOL],
+      ...(staffDirectoryAvailable ? { tools: [STAFFER_TOOL] } : {}),
       messages: convo,
     });
 

@@ -1,3 +1,4 @@
+import { staffDirectoryAvailable, staffNotice } from "@shared/source-policy";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -388,7 +389,7 @@ export default function StaffersPage() {
   const memberPhotos = useMemberPhotos();
   const { toast } = useToast();
   const [, navigate] = useLocation();
-  const [activeTab, setActiveTab] = useState<string>("legistorm");
+  const [activeTab, setActiveTab] = useState<string>(staffDirectoryAvailable ? "legistorm" : "mine");
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [selectedStaffers, setSelectedStaffers] = useState<string[]>([]);
   const [selectMode, setSelectMode] = useState(false);
@@ -416,6 +417,7 @@ export default function StaffersPage() {
   // /staffers?q=<text> (e.g. Strategy Board → Power Grid → All staff) opens
   // the directory already searched.
   useEffect(() => {
+    if (!staffDirectoryAvailable) return;
     const params = new URLSearchParams(urlSearch);
     const id = Number(params.get("staffer"));
     const q = params.get("q")?.trim();
@@ -560,7 +562,7 @@ export default function StaffersPage() {
   };
 
   const { data: lsStatus } = useQuery<DirectoryStatus>({
-    queryKey: ["/api/legistorm/status"],
+    queryKey: ["/api/legistorm/status"], enabled: staffDirectoryAvailable,
     refetchInterval: (query) => {
       const data = query.state.data;
       const isRunning = data?.syncHistory?.some((s: any) => s.status === "running");
@@ -862,12 +864,12 @@ export default function StaffersPage() {
         icon="people"
         eyebrow="Reach"
         title="Staff Directory"
-        description="Find the congressional staffers behind every office and map how their careers connect."
+        description={staffDirectoryAvailable ? "Browse offices and records." : staffNotice}
         className="mb-0"
         stats={headerStats}
         actions={
           <>
-            {isAdmin && (
+            {isAdmin && staffDirectoryAvailable && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" size="icon" aria-label="Directory data (admin)" data-testid="button-directory-admin">
@@ -1079,11 +1081,11 @@ export default function StaffersPage() {
       >
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="h-auto max-w-full flex-wrap justify-start bg-white/10 p-1" aria-label="Staff lists">
-            <TabsTrigger value="legistorm" className={BAND_TAB} data-testid="tab-legistorm">
+            <TabsTrigger disabled={!staffDirectoryAvailable} value="legistorm" className={BAND_TAB} data-testid="tab-legistorm">
               Directory
               {lsStatus && <span className="ml-1.5 tabular-nums opacity-70">{lsStatus.currentStaffers.toLocaleString()}</span>}
             </TabsTrigger>
-            <TabsTrigger value="veterans" className={BAND_TAB} data-testid="tab-veterans">
+            <TabsTrigger disabled={!staffDirectoryAvailable} value="veterans" className={BAND_TAB} data-testid="tab-veterans">
               Veterans &amp; military
               {lsStatus?.breakdown && <span className="ml-1.5 tabular-nums opacity-70">{lsStatus.breakdown.veterans.toLocaleString()}</span>}
             </TabsTrigger>

@@ -133,7 +133,7 @@ export function GlobalSearch() {
         data-testid="button-global-search"
       >
         <Search className="h-4 w-4 shrink-0" />
-        <span className="flex-1 truncate text-left">Search bills, staff, contacts…</span>
+        <span className="flex-1 truncate text-left">Search bills, contacts, projects…</span>
         <kbd className="hidden sm:inline-flex h-5 items-center gap-0.5 rounded border border-white/20 bg-white/10 px-1.5 font-mono text-[10px] font-medium">
           ⌘K
         </kbd>
@@ -148,7 +148,7 @@ export function GlobalSearch() {
               <CommandInput
                 value={query}
                 onValueChange={setQuery}
-                placeholder="Search bills, congressional staff, contacts, projects, briefs…"
+                placeholder="Search bills, contacts, projects, briefs…"
                 data-testid="input-global-search"
               />
               {waiting && <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />}

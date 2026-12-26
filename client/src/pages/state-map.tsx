@@ -67,7 +67,7 @@ const MODES: Array<{ key: Mode; label: string; blurb: string }> = [
   { key: "delegation", label: "Senate delegation", blurb: "Party of each state's two senators. Purple means one of each." },
   { key: "disasters", label: "Disasters (12 mo)", blurb: "FEMA disaster, emergency and fire declarations in the last 12 months. These drive supplemental funding fights." },
   { key: "alerts", label: "Alerts now", blurb: "Severe weather, tropical warnings and new FEMA declarations right now. Members may be home, not voting." },
-  { key: "staff", label: "Hill staff", blurb: "Staff in the staff directory who work for each state's delegation." },
+  { key: "staff", label: "Hill staff", blurb: "Third-party staff data paused pending rights review." },
 ];
 
 const SMALL_STATES = ["VT", "NH", "MA", "RI", "CT", "NJ", "DE", "MD", "DC"];
@@ -131,7 +131,7 @@ function describe(mode: Mode, s: StateSummary | undefined): string {
     }
     case "disasters": return plural(s.disasters, "FEMA declaration");
     case "alerts": return s.alerts ? plural(s.alerts, "active alert") : "No active alerts";
-    case "staff": return plural(s.staff, "staffer");
+    case "staff": return "Staff data paused";
   }
 }
 
@@ -354,7 +354,7 @@ export default function StateMapPage() {
 
           <Legend mode={mode} max={max} />
           <p className="mt-3 text-xs text-muted-foreground">
-            Sources: Congress.gov member roster, the staff directory, your tracked bills and contacts, FEMA declarations and
+            Sources: Congress.gov member roster, your tracked bills and contacts, FEMA declarations and
             National Weather Service alerts.
             {map && !map.sourcesOk.fema && " FEMA's feed didn't answer just now; disaster counts may be incomplete."}
             {map && !map.sourcesOk.roster && " The Congress.gov roster didn't load; delegations will fill in shortly."}
