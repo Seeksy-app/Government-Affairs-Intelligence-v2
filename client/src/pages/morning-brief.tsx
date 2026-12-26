@@ -1,3 +1,4 @@
+import { registerDate } from "@shared/publication-window";
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
@@ -76,7 +77,7 @@ interface BriefResult {
   worthWatching: RankedItem[];
   generatedAt: string;
   cachedSnapshot?: boolean;
-  latest?: { news: string | null; press: string | null };
+  latest?: { news: string | null; newsSource?: string | null; press: string | null };
   scoringMetadata: {
     totalItemsConsidered: number;
     highRelevanceCount: number;
@@ -97,9 +98,11 @@ interface UserRole {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function formatDate(iso: string | null) {
+function formatDate(iso: string | null, source?: string | null) {
   if (!iso) return null;
   const d = new Date(iso);
+  const day = registerDate(source, d);
+  if (day) return day;
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
@@ -168,7 +171,7 @@ function ItemPanel({
               <>
                 <span>·</span>
                 <Clock className="h-3 w-3" />
-                <span>{formatDate(item.publishedAt)}</span>
+                <span>{formatDate(item.publishedAt, item.source)}</span>
               </>
             )}
           </div>
@@ -281,7 +284,7 @@ function ItemMeta({ item }: { item: RankedItem }) {
   return (
     <p className="text-[12px] text-muted-foreground">
       <span className="font-semibold">{item.source}</span>
-      {item.publishedAt && ` · ${formatDate(item.publishedAt)}`} · {typeLabel(item)}
+      {item.publishedAt && ` · ${formatDate(item.publishedAt, item.source)}`} · {typeLabel(item)}
     </p>
   );
 }
@@ -382,7 +385,7 @@ function strategyNotes(item: RankedItem) {
   return [
     item.whyItMatters && `**Why it matters:** ${item.whyItMatters}`,
     item.summary,
-    `Source: ${item.url ? `[${item.source}](${item.url})` : item.source}${item.publishedAt ? `, ${formatDate(item.publishedAt)}` : ""}`,
+    `Source: ${item.url ? `[${item.source}](${item.url})` : item.source}${item.publishedAt ? `, ${formatDate(item.publishedAt, item.source)}` : ""}`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -673,7 +676,7 @@ export default function MorningBriefPage() {
           <b>{brief.cachedSnapshot || error ? "Earlier snapshot" : "Brief generated"} · {generatedAt}</b>
           {(["news", "press"] as const).map(key => {
             const date = brief.latest?.[key];
-            return <span key={key}>{key === "news" ? "News" : "Agency releases"} · {date ? "Latest stored publication " + new Date(date).toLocaleDateString() : "No dated records in this window"}</span>;
+            return <span key={key}>{key === "news" ? "News" : "Agency releases"} · {date ? "Latest stored publication " + (registerDate(key === "news" ? brief.latest?.newsSource : null, new Date(date)) ?? new Date(date).toLocaleDateString()) : "No dated records in this window"}</span>;
           })}
         </div>
       </>}
