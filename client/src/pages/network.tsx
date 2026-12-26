@@ -1,3 +1,5 @@
+import { staffDirectoryAvailable } from "@shared/source-policy";
+import { OfficialOffices } from "@/components/official-offices";
 import { useState, useMemo, useEffect } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -963,7 +965,7 @@ function VeteransSearch() {
 export default function NetworkPage() {
   const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeTab, setActiveTab] = useState("network");
+  const [activeTab, setActiveTab] = useState("official");
   
   // Congress Member filters
   const [memberSearch, setMemberSearch] = useState("");
@@ -1554,12 +1556,13 @@ Focus on: Chief of Staff, Legislative Director, Communications Director, Press S
         variant="band" icon="access"
         eyebrow="Reach"
         title={<span data-testid="text-network-title">Members of Congress</span>}
-        description="Find any member by name, state, or party, then reach the staff who run their office."
+        description="Search the House and Senate directories or open your saved network."
         className="mb-0"
       />
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="h-auto max-w-full flex-wrap justify-start">
+          <TabsTrigger value="official">Official offices</TabsTrigger>
           <TabsTrigger value="network" data-testid="tab-network">
             <Users className="h-4 w-4 mr-2" />
             Network
@@ -1568,12 +1571,13 @@ Focus on: Chief of Staff, Legislative Director, Communications Director, Press S
             <Shield className="h-4 w-4 mr-2" />
             Veterans
           </TabsTrigger>
-          <TabsTrigger value="legistorm" data-testid="tab-legistorm">
+          <TabsTrigger disabled={!staffDirectoryAvailable} value="legistorm" data-testid="tab-legistorm">
             <BookOpen className="h-4 w-4 mr-2" />
-            LegiStorm Directory
+            LegiStorm (paused)
           </TabsTrigger>
         </TabsList>
 
+        <TabsContent value="official"><OfficialOffices /></TabsContent>
         <TabsContent value="network" className="space-y-6 mt-4">
 
       {/* Members Search Section */}

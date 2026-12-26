@@ -1,3 +1,5 @@
+import { STATES } from "@shared/casework";
+import { pageSize, type PublicListing, type DirectoryPage } from "@shared/public-offices";
 // Congressional offices and their published contact channels, from Congress's
 // own directories: the House Clerk's member file, House.gov's list of offices,
 // and the Senate's contact and committee files. None of these is Congress.gov,
@@ -54,7 +56,7 @@ async function read<T>(url: string, parse: (body: string) => T): Promise<Read<T>
   return { value: entry.value as T, checkedAt: new Date(entry.at).toISOString() };
 }
 
-type Office = { id: string; first: string; last: string; state: string; name: string; phone: string | null; website: string | null; contactPage: string | null };
+type Office = { district?: string; id: string; first: string; last: string; state: string; name: string; phone: string | null; website: string | null; contactPage: string | null };
 type HouseFile = {
   congress: number;
   /** The date printed in the Clerk's file, YYYY-MM-DD. */
@@ -89,9 +91,9 @@ export function parseClerk(xml: string): HouseFile {
     const id = get("bioguideID");
     // A vacant seat has a row but no member.
     if (!/^[A-Z]\d{6}$/.test(id) || !get("official-name")) return;
-    const state = info.children("state").attr("postal-code") ?? "";
+    const state = (info.children("state").attr("postal-code") ?? "").replace(/^AQ$/, "AS");
     const title = state === "PR" ? "Resident Commissioner" : /^(?:AS|DC|GU|MP|VI)$/.test(state) ? "Del." : "Rep.";
-    out.members.set(id, { id, first: get("firstname"), last: get("lastname"), state, name: `${title} ${get("official-name")} (${get("party")}-${state})`, phone: phoneOf(get("phone")), website: null, contactPage: null });
+    out.members.set(id, { id, district: $(m).children("statedistrict").text().trim().replace(/^AQ/, "AS"), first: get("firstname"), last: get("lastname"), state, name: `${title} ${get("official-name")} (${get("party")}-${state})`, phone: phoneOf(get("phone")), website: null, contactPage: null });
     const side = get("caucus") || get("party");
     $(m)
       .find("committee-assignments > committee")
@@ -248,5 +250,86 @@ export async function findOffices({ subject, congress, named, sponsors = [], par
         ? `Leaders from both parties on the committees that cover ${topic.label}${offices.some((o) => !/^(?:Chair|Ranking member|Vice chair), /.test(o.role)) ? `, then ${billWords}` : ""}. Other committees may share this topic.`
         : `Members of Congress now who are ${billWords}.`,
     notes,
+  };
+}
+
+export async function publicDirectory(
+  query: string,
+  chamber: string,
+  page: number,
+): Promise<DirectoryPage> {
+  const sources: DirectoryPage["sources"] = [];
+  const listings: PublicListing[] = [];
+  const [house, sites, senate] = await Promise.all([
+    read(CLERK_XML, parseClerk),
+    read(HOUSE_OFFICES, parseHouseSites),
+    read(SENATE_CONTACTS_XML, parseSenators),
+  ]);
+  sources.push(
+    {
+      chamber: "House",
+      label: house
+        ? "House Clerk · Congress " + house.value.congress
+        : "House Clerk",
+      url: CLERK_XML,
+      checked: house?.checkedAt ?? null,
+      published: house?.value.published,
+      count: house?.value.members.size,
+    },
+    {
+      label: "House office sites",
+      url: HOUSE_OFFICES,
+      checked: sites?.checkedAt ?? null,
+    },
+    {
+      chamber: "Senate",
+      label: "Senate contact list",
+      url: SENATE_CONTACTS_XML,
+      checked: senate?.checkedAt ?? null,
+      count: senate?.value.length,
+    },
+  );
+  house?.value.members.forEach((m) => {
+    const site = m.phone ? sites?.value.get(digits(m.phone)) : undefined;
+    listings.push({
+      name: m.name,
+      office: m.district || m.state,
+      chamber: "House",
+      role: "House office",
+      phone: m.phone,
+      website:
+        site && m.last && plain(site.name).includes(plain(m.last))
+          ? site.site
+          : null,
+    });
+  });
+  senate?.value.forEach((m) =>
+    listings.push({
+      name: m.name,
+      office: m.state,
+      chamber: "Senate",
+      role: "Senate office",
+      phone: m.phone,
+      website: m.website,
+      contact: m.contactPage,
+    }),
+  );
+  const stateCode = STATES[query.toUpperCase()] ? query.toUpperCase() : null;
+  const terms = plain(query).split(/\s+/).filter(Boolean);
+  const matches = listings
+    .filter((r) => {
+      if (chamber && chamber !== r.chamber) return false;
+      if (stateCode) return r.office.slice(0, 2) === stateCode;
+      const text = plain(
+        [r.name, r.office, r.role, STATES[r.office.slice(0, 2)]].join(" "),
+      );
+      return terms.every((term) => text.includes(term));
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return {
+    sources,
+    rows: matches.slice(page * pageSize, (page + 1) * pageSize),
+    total: matches.length,
+    note: turnoverNote(),
   };
 }

@@ -1,3 +1,4 @@
+import { OfficialOffices } from "@/components/official-offices";
 import { staffDirectoryAvailable, staffNotice } from "@shared/source-policy";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -389,7 +390,7 @@ export default function StaffersPage() {
   const memberPhotos = useMemberPhotos();
   const { toast } = useToast();
   const [, navigate] = useLocation();
-  const [activeTab, setActiveTab] = useState<string>(staffDirectoryAvailable ? "legistorm" : "mine");
+  const [activeTab, setActiveTab] = useState<string>("official");
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [selectedStaffers, setSelectedStaffers] = useState<string[]>([]);
   const [selectMode, setSelectMode] = useState(false);
@@ -1081,8 +1082,9 @@ export default function StaffersPage() {
       >
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="h-auto max-w-full flex-wrap justify-start bg-white/10 p-1" aria-label="Staff lists">
+            <TabsTrigger value="official" className={BAND_TAB}>Official channels</TabsTrigger>
             <TabsTrigger disabled={!staffDirectoryAvailable} value="legistorm" className={BAND_TAB} data-testid="tab-legistorm">
-              Directory
+              LegiStorm
               {lsStatus && <span className="ml-1.5 tabular-nums opacity-70">{lsStatus.currentStaffers.toLocaleString()}</span>}
             </TabsTrigger>
             <TabsTrigger disabled={!staffDirectoryAvailable} value="veterans" className={BAND_TAB} data-testid="tab-veterans">
@@ -1097,6 +1099,7 @@ export default function StaffersPage() {
         </Tabs>
       </PageHeader>
 
+      {activeTab === "official" && <OfficialOffices staff />}
       {activeTab === "legistorm" && (
         <section className="space-y-4" aria-label="Congressional staff directory">
           <div className="grid grid-cols-1 gap-3 rounded-xl border bg-card p-3 shadow-sm sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_auto]">
