@@ -88,7 +88,7 @@ const CLIENT_GROUPS: NavGroup[] = [
     label: "Workspace",
     items: [
       single("today", "Today", page("Today", "/dashboard", House, "dashboard")),
-      single("strategy", "Strategy", page("Strategy Board", "/strategy", Target, "strategy")),
+      single("strategy", "Strategy Map", page("Strategy Map and Board", "/strategy", Target, "strategy")),
       {
         key: "people",
         label: "People",
@@ -104,7 +104,17 @@ const CLIENT_GROUPS: NavGroup[] = [
         ],
       },
       single("research", "Research", page("Research Projects", "/matters", FolderOpen, "matters")),
-      single("cards", "Cards", page("Topic Cards", "/cards", Layers, "cards")),
+      {
+        key: "briefings",
+        label: "Briefings",
+        icon: Layers,
+        count: { feed: "questions", label: "new answers" },
+        pages: [
+          page("Should I be worried?", "/briefs", MessageCircleQuestion, "briefs"),
+          page("New brief", "/briefs/new", ScrollText, "new-brief"),
+          page("Topic Cards", "/cards", Layers, "cards"),
+        ],
+      },
     ],
   },
   {
@@ -126,12 +136,15 @@ const CLIENT_GROUPS: NavGroup[] = [
         feed: "press",
         label: "new releases from your agencies",
       }),
-      single("markets", "Markets", page("Prediction Markets", "/predictions", BarChart3, "predictions")),
-      single("worried", "Should I be worried?", page("Should I be worried?", "/briefs", MessageCircleQuestion, "briefs"), {
-        feed: "questions",
-        label: "new answers",
-      }),
-      single("ai", "AI Affairs", page("AI Affairs", "/ai-affairs", Cpu, "ai-affairs")),
+      {
+        key: "explore",
+        label: "Explore",
+        icon: BarChart3,
+        pages: [
+          page("Prediction Markets", "/predictions", BarChart3, "predictions"),
+          page("AI Affairs", "/ai-affairs", Cpu, "ai-affairs"),
+        ],
+      },
     ],
   },
   { label: "Help", foot: true, items: [single("knowledge", "Help", page("Help Center", "/kb", Book, "kb"))] },
@@ -223,7 +236,7 @@ function PageLinks({ pages, location, onNavigate }: { pages: NavPage[]; location
   return (
     <ul className="space-y-0.5">
       {pages.map((p) => {
-        const active = isActiveUrl(location, p.url);
+        const active = isActiveUrl(location, p.url) && !pages.some(other => other.url.length > p.url.length && isActiveUrl(location, other.url));
         return (
           <li key={p.url}>
             <Link
@@ -396,7 +409,7 @@ function NavRow({
         onClick={onToggleMenu}
         aria-expanded={menuOpen}
         aria-controls={menuOpen ? `nav-menu-${item.key}` : undefined}
-        aria-label={item.label}
+        aria-label={count > 0 ? `${item.label}, ${count} ${item.count?.label}` : item.label}
         title={item.label}
         className={className}
         data-testid={`nav-section-${item.key}`}
@@ -470,7 +483,7 @@ export function AppNav() {
                   menuOpen={menu === item.key}
                   onToggleMenu={() => setMenu(menu === item.key ? null : item.key)}
                   // The page you're on has nothing unseen.
-                  count={item.count && current !== item.key ? counts[item.count.feed] ?? 0 : 0}
+                  count={item.count && (current !== item.key || (item.key === "briefings" && isActiveUrl(location, "/cards"))) ? counts[item.count.feed] ?? 0 : 0}
                   location={location}
                 >
                   {/* Overlays the page instead of pushing it. */}
